@@ -565,6 +565,52 @@ aside,
   font-size: 13px;
   padding-left: 8px;
 }
+.device-top .open-desk {
+  font-size: 12px;
+  border: 1px solid #65554d;
+  color: #f6b786;
+  padding: 3px 7px;
+  border-radius: 6px;
+  gap: 4px;
+}
+.simulated {
+  margin: 0 auto 5px;
+  width: 100%;
+  max-width: 502px;
+  isolation: isolate;
+}
+#device-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  background: #221e20;
+}
+#frame-json {
+  padding: 12px;
+  background: var(--paper);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1030px) {
+  .device-top {
+    gap: 5px;
+    padding-inline: 10px;
+    font-size: 14px;
+  }
+  .open-desk svg {
+    display: none;
+  }
+}
+@media (max-width: 350px) {
+  .device-top .open-desk {
+    padding-inline: 4px;
+  }
+  .device-top {
+    font-size: 13px;
+  }
+}
 .device-top button:hover,
 .text-btn:hover {
   color: #fff;

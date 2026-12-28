@@ -61,15 +61,39 @@ def summary(row):
     }
 
 
-def inbox(db, user: Principal, offset=0, limit=100):
-    extra = "AND state IN ('accepted','replied','done')" if user.kind == "agent" else ""
+def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
+    # Visibility applies before counting, searching or paging, including MCP requests.
+    filters = {
+        "all": "1",
+        "pending": """((sender=:me AND state IN ('draft','replied')) OR
+                       (recipient=:me AND state IN ('open','accepted')))""",
+        "received": "recipient=:me",
+        "sent": "sender=:me AND sent IS NOT NULL",
+        "drafts": "sender=:me AND state='draft'",
+    }
+    where = f"""FROM letters l JOIN members m ON
+             m.id=CASE WHEN l.sender=:me THEN l.recipient ELSE l.sender END
+             WHERE (sender=:me OR (recipient=:me AND sent IS NOT NULL
+                    AND (:browser OR state IN ('accepted','replied','done'))))
+             AND ({filters[view]})
+             AND (:q='' OR instr(lower(l.topic),lower(:q))>0
+                   OR instr(lower(m.name),lower(:q))>0 OR instr(lower(m.agent),lower(:q))>0)"""
+    params = {
+        "me": user.id,
+        "browser": user.kind == "browser",
+        "q": q.strip(),
+        "limit": limit,
+        "offset": offset,
+    }
+    total = db.execute("SELECT count(*) " + where, params).fetchone()[0]
     rows = db.execute(
-        f"""SELECT * FROM letters WHERE sender=? OR (recipient=? AND sent IS NOT NULL {extra})
-            ORDER BY state IN ('draft','open','accepted','replied') DESC, updated DESC, rowid DESC
-            LIMIT ? OFFSET ?""",
-        (user.id, user.id, limit + 1, offset),
+        f"""SELECT l.* {where}
+            ORDER BY state IN ('draft','open','accepted','replied') DESC, updated DESC,
+                     (SELECT h.rowid FROM history h WHERE h.letter=l.id AND h.version=l.version) DESC
+            LIMIT :limit OFFSET :offset""",
+        params,
     ).fetchall()
-    return {"items": [summary(r) for r in rows[:limit]], "more": len(rows) > limit}
+    return {"items": [summary(r) for r in rows], "more": offset + len(rows) < total, "total": total}
 
 
 def detail(db, user: Principal, row):
@@ -143,6 +167,7 @@ def create(db, user: Principal, body: m.NewLetter):
 
 
 def edit(db, user, letter, body: m.EditLetter):
+    user.human()
     row = lookup(db, user, letter)
     if row["sender"] != user.id or row["state"] != "draft" or row["version"] != body.version:
         raise conflict()

@@ -12,6 +12,7 @@ import {
   date,
   draw,
   e,
+  fail,
   forms,
   hint,
   icon,
@@ -94,17 +95,11 @@ const label = (l) =>
         ? '收到答复'
         : states[l.state]
 const tag = (l) => `<span class="state ${l.state}">${label(l)}</span>`
-export const needsMe = (l) =>
-  mine(l) ? ['draft', 'replied'].includes(l.state) : ['open', 'accepted'].includes(l.state)
 const boxes = { pending: '待我处理', received: '收到的', sent: '发出的', drafts: '我的草稿', all: '全部' }
-const inBox = (l, f) =>
-  ({
-    pending: needsMe(l),
-    received: !mine(l),
-    sent: mine(l) && !!l.sent,
-    drafts: l.state === 'draft',
-    all: true,
-  })[f]
+let offset = 0,
+  pageRequest = 0,
+  searchTimer
+const pageLength = 25
 export function row(l, compact = false) {
   const p = other(l)
   return `<button type="button" data-action="letter" data-id="${l.id}" class="mail-row ${compact ? 'compact' : ''}">
@@ -119,30 +114,65 @@ export function mailPage() {
    .join('')}</nav>
  <label class="search">${icon('search')}<input type="search" id="mail-search" aria-label="搜索信件" placeholder="搜索标题或成员"></label></div>
  <div id="letters" class="panel"></div><div id="more"></div>`
-  $('#mail-search').addEventListener('input', renderMail)
+  offset = 0
+  $('#mail-search').maxLength = 60
+  $('#mail-search').addEventListener('input', () => {
+    pageRequest++
+    offset = 0
+    clearTimeout(searchTimer)
+    searchTimer = setTimeout(renderMail, 200)
+  })
   renderMail()
 }
-export function renderMail() {
+export async function renderMail() {
   const field = $('#mail-search')
   if (!field) return
-  const q = field.value.toLowerCase().trim()
-  const found = S.letters.filter(
-    (l) => inBox(l, S.filter) && [l.topic, other(l).name, other(l).agent].join(' ').toLowerCase().includes(q),
-  )
+  const q = field.value.trim(),
+    seq = ++pageRequest
+  const query = new URLSearchParams({ q, limit: pageLength, offset, view: S.filter })
+  let result
+  try {
+    result = await api('/letters?' + query)
+  } catch (err) {
+    if (seq === pageRequest) fail(err)
+    return
+  }
+  if (seq !== pageRequest || !field.isConnected || !S.me) return
+  const found = result.items
+  if (offset && !found.length) {
+    offset = 0
+    return renderMail()
+  }
   $$('[data-action=filter]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.value === S.filter))
   $('#letters').innerHTML =
     found.map((l) => row(l)).join('') ||
     `<div class="empty">${studio('chick', 'letter')}<h3>${q ? '没有匹配的信件' : S.filter === 'pending' ? '目前都处理完了' : '这里还没有信件'}</h3><p>${q ? '试试同事的名字或标题中的关键词。' : '你可以从小镇找到同事，或请自己的 Claude Code 起草。'}</p>${button('compose', '写一封协作信', 'pen', 'soft')}</div>`
-  $('#more').innerHTML = S.more ? button('more', '加载更早的信件', 'down', 'soft') : ''
+  $('#more').innerHTML =
+    result.total > pageLength
+      ? `<div class="between">
+   ${button('newer', '上一页', '', 'soft', offset ? '' : 'disabled')}<small>${offset + 1}–${offset + found.length} / ${result.total}</small>
+   ${button('older', '下一页', '', 'soft', result.more ? '' : 'disabled')}</div>`
+      : ''
   draw(true)
 }
 actions.filter = (b) => {
+  offset = 0
   S.filter = b.dataset.value
   renderMail()
 }
-actions.more = async () => {
-  S.pageSize += 100
-  await S.sync()
+actions.newer = async () => {
+  offset = Math.max(0, offset - pageLength)
+  await renderMail()
+  window.scrollTo(0, 0)
+}
+actions.older = async () => {
+  offset += pageLength
+  await renderMail()
+  window.scrollTo(0, 0)
+}
+actions.allMail = () => {
+  S.filter = 'all'
+  S.go('mail')
 }
 actions.mail = () => {
   S.filter = 'pending'
@@ -306,6 +336,7 @@ function view(l, preview = false) {
         S.flight = performance.now() + 1800
         S.lastPeer = p.id
         S.filter = action === 'publish' ? 'sent' : 'received'
+        offset = 0
       }
       if (action === 'done') {
         S.celebration = performance.now() + 3000

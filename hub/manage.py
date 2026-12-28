@@ -3,12 +3,15 @@
 import argparse
 import getpass
 import os
+import shutil
 import sqlite3
 import sys
+import tempfile
 from contextlib import closing
 from datetime import UTC, datetime
+from pathlib import Path
 
-from .db import Store
+from .db import DB_VERSION, Store
 from .security import hash_password
 
 
@@ -24,6 +27,50 @@ def backup(store):
             raise RuntimeError("Backup integrity check failed")
     dest.chmod(0o600)
     return dest
+
+
+def restore(store, stream):
+    """Only accept a trusted Team Hub backup into a fresh, offline directory."""
+    store.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if any(store.folder.iterdir()):
+        raise SystemExit("Restore requires an empty data volume. Existing data was not modified.")
+    with tempfile.NamedTemporaryFile(dir=store.folder, delete=False) as tmp:
+        path = Path(tmp.name)
+    try:
+        with path.open("wb") as target:
+            shutil.copyfileobj(stream, target)
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            if (
+                db.execute("PRAGMA user_version").fetchone()[0] != DB_VERSION
+                or db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+                or db.execute("PRAGMA foreign_key_check").fetchone()
+            ):
+                raise SystemExit("Backup is damaged or incompatible")
+            tables = {
+                row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            if (
+                not {
+                    "members",
+                    "invites",
+                    "credentials",
+                    "letters",
+                    "replies",
+                    "history",
+                    "revisions",
+                }
+                <= tables
+            ):
+                raise SystemExit("Expected a Team Hub backup")
+            # A backup must never resurrect a subsequently revoked login, token or invitation.
+            with db:
+                db.execute("DELETE FROM credentials")
+                db.execute("DELETE FROM invites")
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        os.link(path, store.path)  # Atomic and refuses to overwrite an existing database.
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def reset(store, handle):
@@ -47,6 +94,7 @@ def main():
     actions = parser.add_subparsers(dest="command", required=True)
     actions.add_parser("bootstrap")
     actions.add_parser("backup")
+    actions.add_parser("restore")
     actions.add_parser("reset-password").add_argument("handle")
     args = parser.parse_args()
     os.umask(0o077)
@@ -57,6 +105,11 @@ def main():
             print(store.bootstrap.read_text(encoding="utf8"))
         else:
             print("Already initialized. Sign in with the existing administrator.", file=sys.stderr)
+    elif args.command == "restore":
+        if sys.stdin.isatty():
+            raise SystemExit("Pass a trusted SQLite backup on stdin with -T")
+        restore(store, sys.stdin.buffer)
+        print("Restored. Sign in again and reissue invitations and tokens.")
     elif not store.path.exists():
         raise SystemExit("No Team Hub database found")
     elif args.command == "backup":

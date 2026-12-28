@@ -1,4 +1,5 @@
 import { face, room, town } from './art.js'
+import { renderDesk } from './desk.js'
 
 export const $ = (selector, root = document) => root.querySelector(selector)
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
@@ -8,7 +9,7 @@ export const S = {
   letters: [],
   tab: 'town',
   filter: 'pending',
-  pageSize: 100,
+  pendingCount: 0,
   online: false,
   pins: [],
   celebration: 0,
@@ -183,6 +184,7 @@ export function draw(force = false) {
   if (!force && (document.hidden || t - drawing < 125)) return
   drawing = t
   const now = reduced.matches ? 750 : t
+  renderDesk($('#device-preview'), S.desk, now)
   $$('canvas[data-face]').forEach((c, i) => face(c, c.dataset.face, now + i * 126))
   $$('canvas[data-room]').forEach((c) =>
     room(c, c.dataset.room, now, c.dataset.mode, c.dataset.guest || null, 1, S.celebration > t),

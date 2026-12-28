@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
 from hub.db import Store, now
-from hub.manage import backup
+from hub.manage import backup, restore
 from hub.transport import clean_origin
 
 
@@ -60,12 +60,18 @@ def test_install_join_login_and_backup(lab):
             .fetchone()[0]
             .startswith("$argon2id$")
         )
-    restore = Store(copy.parent)
-    copy.replace(restore.path)
-    restore.initialize()
-    assert not restore.bootstrap.exists()
-    assert PASSWORD.encode() not in restore.path.read_bytes()
-    assert code.encode() not in restore.path.read_bytes()
+    restored = Store(copy.parent / "restored")
+    with copy.open("rb") as stream:
+        restore(restored, stream)
+    restored.initialize()
+    assert not restored.bootstrap.exists()
+    assert PASSWORD.encode() not in restored.path.read_bytes()
+    assert code.encode() not in restored.path.read_bytes()
+    with restored.connect() as db:
+        assert db.execute("SELECT count(*) FROM credentials").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM invites").fetchone()[0] == 0
+    with copy.open("rb") as stream, pytest.raises(SystemExit, match="empty data volume"):
+        restore(restored, stream)
 
 
 def test_auth_and_origins(lab):
@@ -163,6 +169,7 @@ def test_consent_edit_private_release_and_participant_acl(lab, people):
     action(sender, draft, "publish", 403)
     edit = {k: v for k, v in body.items() if k != "client_id"}
     edit.update(version=1, topic="核对产品演示")
+    assert sender.put(path, json=edit).status_code == 403
     current = a.put(path, json=edit).json()
     action(a, draft, "publish", 409)
     shared = action(a, current, "publish")
@@ -252,6 +259,32 @@ def test_racing_clients_and_deduplicated_submits(people):
 
         futures = [pool.submit(submit, a, "cancel"), pool.submit(submit, b, "accept")]
         assert sorted(f.result().status_code for f in futures) == [200, 409]
+
+
+def test_mailbox_paging_filter_and_search_across_100_letters(lab, people):
+    admin, a, b = people
+    unseen_agent = lab.client(lab.token(b))
+    first = a.post("letters", json=question(b, topic="旧记录ABC")).json()
+    for i in range(104):
+        assert a.post("letters", json=question(b, topic=f"待发信 {i}")).is_success
+    page = a.get("letters", params={"view": "pending", "limit": 4}).json()
+    assert page["total"] == 105 and page["more"] and len(page["items"]) == 4
+    tail = a.get("letters", params={"view": "drafts", "offset": 100}).json()
+    assert len(tail["items"]) == 5 and not tail["more"]
+    assert a.get("letters", params={"q": "记录abc"}).json()["items"][0]["id"] == first["id"]
+    assert a.get("letters", params={"q": "LIN"}).json()["total"] == 105
+    assert a.get("letters", params={"q": "%"}).json()["total"] == 0
+    assert a.get("letters?view=invalid").status_code == 422
+    action(a, first, "publish")
+    assert a.get("letters?view=sent").json()["total"] == 1
+    assert a.get("letters?view=pending").json()["total"] == 104
+    assert b.get("letters?view=received").json()["total"] == 1
+    for viewer in (admin, unseen_agent):
+        assert viewer.get("letters", params={"q": "ABC"}).json() == {
+            "total": 0,
+            "items": [],
+            "more": False,
+        }
 
 
 def test_websocket_privacy_refresh_and_revocation(lab, people):

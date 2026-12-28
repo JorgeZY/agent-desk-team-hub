@@ -1,6 +1,5 @@
 import {
   $,
-  $$,
   S,
   actions,
   api,
@@ -13,21 +12,18 @@ import {
   draw,
   e,
   fail,
-  forms,
   icon,
   main,
   member,
   peers,
   person,
-  roles,
   show,
   status,
   studio,
-  submit,
   toast,
 } from './ui.js'
 import { access } from './access.js'
-import { examples, mailPage, needsMe, renderMail, row } from './mail.js'
+import { examples, mailPage, renderMail, row } from './mail.js'
 import { fields, workshop } from './workshop.js'
 
 let socket,
@@ -38,9 +34,8 @@ let socket,
 const rooms = { town: '团队小镇', mail: '协作信箱', workshop: '角色工坊' }
 const roomIcons = { town: 'town', mail: 'mail', workshop: 'paint' }
 const onlineCount = () => S.members.filter((p) => p.active && p.online).length
-const pending = () => S.letters.filter(needsMe)
 function chrome() {
-  const count = pending().length
+  const count = S.pendingCount
   const me = S.me
   document.title = (count ? '(' + count + ') ' : '') + rooms[S.tab] + ' · Agent Desk'
   $('#header').innerHTML = `
@@ -79,7 +74,7 @@ function home() {
 function renderHome() {
   const me = member(S.me.id)
   const active = S.members.filter((p) => p.active)
-  const letters = pending()
+  const letters = S.letters
   const priority = [
     S.lastPeer,
     ...S.letters.filter((l) => l.sent).map((l) => (l.sender === me.id ? l.recipient : l.sender)),
@@ -99,7 +94,7 @@ function renderHome() {
   $('#desk').innerHTML = `
    <section class="device">
     <div class="screen">
-     <div class="device-top"><span>我的工作台</span><button data-action="availability" title="切换协作状态">${dot({ ...me, online: true })}${status[me.availability]}${icon('down', 14)}</button></div>
+     <div class="device-top"><span>我的工作台</span><button data-action="desk" class="open-desk">${icon('eye', 15)}小屏预览</button><button data-action="availability" title="切换协作状态">${dot({ ...me, online: true })}${status[me.availability]}${icon('down', 14)}</button></div>
      <div class="device-body">
      ${studio(me.avatar, letters.length ? 'letter' : 'work')}
      <div><span class="eyebrow">CLAUDE CODE</span><h2>${e(me.agent)}</h2><p>${person(me)}</p>
@@ -108,7 +103,7 @@ function renderHome() {
     </div>
    </section>`
   $('#priority').innerHTML =
-    `<div class="between"><h2>待我处理 <span class="total">${letters.length}</span></h2>${button('mail', '全部信件', 'right', 'link reverse')}</div>
+    `<div class="between"><h2>待我处理 <span class="total">${S.pendingCount}</span></h2>${button('allMail', '全部信件', 'right', 'link reverse')}</div>
    ${
      letters.length
        ? letters
@@ -189,11 +184,36 @@ actions.setAvailability = async (b) => {
   close()
   await S.sync()
 }
+function updatePreview(frame) {
+  const label = $('#frame-size')
+  if (!label) return
+  S.desk = frame
+  label.textContent = new TextEncoder().encode(JSON.stringify(frame)).byteLength + ' B'
+  $('#frame-json').textContent = JSON.stringify(frame, null, 2)
+  $('#device-preview').setAttribute('aria-label', '小镇信箱有 ' + frame.team.pending + ' 个待办')
+  draw(true)
+}
+actions.desk = async () => {
+  const frame = await api('/desk')
+  show(
+    '小屏预览',
+    `<div class="device simulated"><canvas width="480" height="272" id="device-preview" role="img"></canvas></div>
+ <div class="between"><strong class="mono">JC4827W543C · 480 × 272</strong><span class="tag">网页模拟</span></div>
+ <p>只显示你要处理的前三封信，正文和确认操作留在电脑上。此预览使用真实待办数据，尚未连接 USB 或固件。</p>
+ <details><summary>查看拟议的设备数据 · <span id="frame-size"></span></summary><pre id="frame-json"></pre></details>
+ <div class="form-actions">${button('mail', '查看协作信箱', 'mail', 'primary')}</div>`,
+  )
+  updatePreview(frame)
+}
 actions.home = () => (S.me ? S.go('town') : access(S.first))
 actions.town = () => S.go('town')
 actions.workshop = () => S.go('workshop')
 S.go = (tab) => {
   if (!S.me) return
+  if (S.tab === 'workshop' && tab === 'workshop' && $('#changes')?.textContent) {
+    close()
+    return
+  }
   if (
     S.tab === 'workshop' &&
     $('#changes')?.textContent &&
@@ -212,23 +232,25 @@ S.sync = async () => {
   if (!S.me) return
   const sequence = ++refresh,
     account = S.me.id
-  const [roster, box, me] = await Promise.all([api('/members'), api('/letters'), api('/me')])
-  const rows = box.items
-  while (rows.length < S.pageSize && box.more) {
-    const next = await api('/letters?offset=' + rows.length)
-    rows.push(...next.items)
-    box.more = next.more
-  }
+  const [roster, box, me] = await Promise.all([
+    api('/members'),
+    api('/letters?view=pending&limit=4'),
+    api('/me'),
+  ])
   if (!S.me || refresh !== sequence || account !== S.me.id) return
   if (roster.self !== account || me.id !== account) return S.expired()
   S.members = roster.members
-  S.letters = rows
+  S.letters = box.items
   S.me = me
-  S.more = box.more
+  S.pendingCount = box.total
   if (!$('#header .nav')) return
   chrome()
   if (S.tab === 'town') renderHome()
   else if (S.tab === 'mail') renderMail()
+  if ($('#device-preview')) {
+    const frame = await api('/desk')
+    if (sequence === refresh) updatePreview(frame)
+  }
   draw(true)
 }
 S.connectSocket = () => {
@@ -270,6 +292,7 @@ S.expired = () => {
   clearTimeout(timer)
   Object.assign(S, {
     me: null,
+    desk: null,
     members: [],
     pins: [],
     letters: [],
@@ -277,7 +300,7 @@ S.expired = () => {
     tab: 'town',
     filter: 'pending',
     lastPeer: null,
-    pageSize: 100,
+    pendingCount: 0,
   })
   close()
   document.title = '团队小镇 · Agent Desk'

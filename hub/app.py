@@ -6,6 +6,7 @@ import os
 import sqlite3
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, letters
+from . import accounts, desk, letters
 from . import models as m
 from .db import Store, expire, now
 from .security import RateLimit, identify
@@ -23,14 +24,22 @@ WEB = Path(__file__).parent / "web"
 router = APIRouter()
 
 
+@router.get("/desk")
+def desk_preview(request: Request):
+    with request.app.state.store.connect() as db:
+        return desk.preview(db, identify(request, db))
+
+
 @router.get("/letters")
 def inbox(
     request: Request,
     offset: int = Query(0, ge=0, le=1000000),
     limit: int = Query(100, ge=1, le=100),
+    view: Literal["all", "pending", "received", "sent", "drafts"] = "all",
+    q: str = Query("", max_length=60),
 ):
     with request.app.state.store.connect() as db:
-        return letters.inbox(db, identify(request, db), offset, limit)
+        return letters.inbox(db, identify(request, db), offset, limit, view, q)
 
 
 @router.get("/letters/{letter}")

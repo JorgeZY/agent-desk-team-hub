@@ -1,6 +1,5 @@
 import {
   $,
-  $$,
   S,
   actions,
   api,
@@ -15,7 +14,6 @@ import {
   icon,
   iconBtn,
   main,
-  modal,
   peers,
   person,
   roles,

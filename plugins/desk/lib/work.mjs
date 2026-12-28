@@ -151,9 +151,22 @@ export async function propose(ctx, config, api, input) {
     const { agents, self } = await api('agents')
     const card = agents.find((a) => a.plugin_ready && a.agent_id === key && !a.paused && a.owner !== self)
     check(card && card.version === number(input.agent_version), '目标不可用或已变更，请重新查找。')
+    // The visitor is cosmetic. Replies always go to the session that confirms this plan.
+    let visitor
+    if (input.from_agent_id !== undefined || input.from_agent_version !== undefined) {
+      const from = id(input.from_agent_id)
+      visitor = agents.find(
+        (a) => a.agent_id === from && a.owner === self && a.here && a.plugin_ready && !a.paused,
+      )
+      check(
+        visitor && visitor.version === number(input.from_agent_version),
+        '请选择当前会话中自己的可用 Agent，核对名称与版本后再送信。',
+      )
+    }
     const body = publicData(ctx, {
       agent_id: key,
       agent_version: card.version,
+      ...(visitor ? { from_agent_id: visitor.agent_id, from_agent_version: visitor.version } : {}),
       topic: string(input.topic, 60),
       question: string(input.question, 2000, false, true),
       ttl: number(input.ttl ?? 24, 168),
@@ -161,7 +174,14 @@ export async function propose(ctx, config, api, input) {
     })
     return stage(
       { op, body },
-      { op, to: other(card), topic: body.topic, question: body.question, hours: body.ttl },
+      {
+        op,
+        visitor: visitor ? '我的 Agent · ' + visitor.name : '我的个人形象',
+        to: other(card),
+        topic: body.topic,
+        question: body.question,
+        hours: body.ttl,
+      },
     )
   }
   if (op === 'inbox') {

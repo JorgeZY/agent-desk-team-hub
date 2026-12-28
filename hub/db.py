@@ -8,8 +8,8 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 
-DB_VERSION = 4
-SUPPORTED_VERSIONS = (1, 2, 3, DB_VERSION)
+DB_VERSION = 5
+SUPPORTED_VERSIONS = (1, 2, 3, 4, DB_VERSION)
 EVERYONE = "*"
 LEASE_SECONDS = 45
 

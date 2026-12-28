@@ -1,14 +1,15 @@
-"""Check v4 with real HTTP clients, independent projects and scoped displays."""
+"""Check two-way questions with real HTTP clients, independent projects and scoped displays."""
 
 import re
 
 from conftest import action, question
-from test_agents import CARD, session, task
+from test_agents import CARD, register, session, task
 from test_plugin import pair
 
-from hub.desk import DETAIL_BYTES, FEED_BYTES, FEED_LIMIT
+from hub.desk import DETAIL_BYTES, FEED_BYTES, FEED_LIMIT, PORTRAIT_BYTES, PORTRAIT_SLOT_BYTES
 
 V2 = {"X-Desk-Feed": "2"}
+PORTRAITS = {"X-Desk-Portraits": "1"}
 
 
 def display(lab, member):
@@ -112,6 +113,93 @@ def test_two_way_feed_scopes_history_and_privacy(lab, people):
     assert "feed" not in own.get("desk").json()["team"]
 
 
+def test_visitors_have_separate_roles_and_do_not_change_routing(lab, people):
+    admin, a, b = people
+    own, s, _ = display(lab, a)
+    other, r, toggle = display(lab, b)
+    other_session = lab.client(s.headers["Authorization"].split()[1])
+    other_session.headers["X-Desk-Session"] = "a" * 64
+    traveller = register(s, name="松果", avatar="a1" * 128)
+    target = register(r, name="小獭", avatar="c3" * 128)
+    request = task(target)
+    agent = dict(from_agent_id=traveller["agent_id"], from_agent_version=traveller["version"])
+    work = {**request, **agent}
+    for invalid, status in (
+        ({"from_agent_id": traveller["agent_id"]}, 422),
+        ({"from_agent_version": 1}, 422),
+        ({**agent, "from_agent_id": target["agent_id"]}, 422),
+        ({**agent, "from_agent_version": 2}, 409),
+        ({"sender_avatar": "panda"}, 422),
+        ({"from_agent": "冒名"}, 422),
+    ):
+        assert s.post("plugin/send", json={**request, **invalid}).status_code == status
+    assert other_session.post("plugin/send", json=work).status_code == 403
+    assert b.get("letters").json()["total"] == 0
+    sent = s.post("plugin/send", json=work).raise_for_status().json()
+    assert not {"sender_avatar", "target_avatar", "from_agent"} & sent.keys()
+    path = "letters/" + sent["id"]
+    for actor, role in ((s, traveller), (r, target)):
+        actor.put(
+            "agents/" + role["agent_id"],
+            json={**CARD, "name": "后来改名", "avatar": "panda", "version": 1, "paused": True},
+        ).raise_for_status()
+    assert s.post("plugin/send", json=work).raise_for_status().json() == sent
+    assert s.post("plugin/send", json=request).status_code == 409
+    assert s.get(path).status_code == 200 and other_session.get(path).status_code == 404
+    assert admin.get(path).status_code == 404
+    for viewer in (a, b):
+        assert viewer.get("letters", params={"q": traveller["name"]}).json()["total"] == 1
+        for item in (viewer.get(path).json(), viewer.get("letters").json()["items"][0]):
+            assert item["sender_avatar"] == traveller["avatar"]
+            assert item["target_avatar"] == target["avatar"]
+            assert item["from_agent"] == traveller["name"]
+            assert item["agent_name"] == target["name"]
+            assert "from_agent_id" not in item
+    for client, headers in ((other, {}), (other, {"X-Desk-Portraits": "10"}), (b, PORTRAITS)):
+        legacy = client.get("desk", headers=headers).json()["team"]
+        assert "peer_avatar" not in str(legacy) and "peer_agent" not in str(legacy)
+    other.headers.update(PORTRAITS)
+    frame = other.get("desk").json()["team"]
+    for row in (frame["feed"]["in"][0], frame["slots"][0]):
+        assert row["peer_avatar"] == traveller["avatar"] and row["peer_agent"] == traveller["name"]
+        assert row["peer"] == a.me["name"]
+        assert row["avatar"] == target["avatar"] and row["agent"] == target["name"]
+    assert traveller["agent_id"] not in str(frame) and work["question"] not in str(frame)
+    assert "mission" not in frame["feed"]["in"][0]
+    outgoing = own.get("desk", headers=PORTRAITS).json()["team"]["feed"]["out"][0]
+    assert outgoing["peer_avatar"] == b.me["avatar"] and outgoing["avatar"] == target["avatar"]
+    assert "peer_agent" not in outgoing
+    b.put(toggle, json={"enabled": False}).raise_for_status()
+    compact = other.get("desk").raise_for_status()
+    assert len(compact.content) <= PORTRAIT_SLOT_BYTES
+    assert "feed" not in compact.json()["team"] and request["topic"] not in compact.text
+    assert compact.json()["team"]["slots"] == frame["slots"]
+
+
+def test_personal_portrait_snapshot_and_upgrade_from_v4(lab, people):
+    _, a, b = people
+    _, sender, _ = display(lab, a)
+    device, receiver, _ = display(lab, b)
+    device.headers.update(PORTRAITS)
+    a.put("me", json={"name": "小林", "avatar": "de" * 128, "version": 1}).raise_for_status()
+    target = register(receiver)
+    old = sender.post("plugin/send", json=task(target)).raise_for_status().json()
+    with lab.store.connect(write=True) as db:
+        db.execute("DROP TABLE letter_portraits")
+        db.execute("PRAGMA user_version=4")
+    lab.store.initialize()
+    lab.store.initialize()
+    sender.post("plugin/send", json=task(target)).raise_for_status()
+    a.put("me", json={"name": "小林", "avatar": "b1" * 128, "version": 2}).raise_for_status()
+    frame = read(device)["in"]
+    assert [p["peer_avatar"] for p in frame] == ["de" * 128, "b1" * 128]
+    assert all("peer_agent" not in p and p["avatar"] == target["avatar"] for p in frame)
+    assert "sender_avatar" not in a.get("letters/" + old["id"]).json()
+    with lab.store.connect() as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
 def test_feed_max_length_and_mixed_terminal_states(lab, people):
     _, a, b = people
     left, s, _ = display(lab, a)
@@ -120,6 +208,7 @@ def test_feed_max_length_and_mixed_terminal_states(lab, people):
         person.put(
             "me", json={"name": "🪐" * 20, "avatar": "f" * 256, "version": 1}
         ).raise_for_status()
+    couriers = {api: register(api, name="🎨" * 20, avatar="b" * 256) for api in (r, s)}
     for actor, default in [(r, s), (s, r)]:
         role = (
             actor.post(
@@ -131,7 +220,15 @@ def test_feed_max_length_and_mixed_terminal_states(lab, people):
         )
         for i in range(FEED_LIMIT + 2):
             work = (
-                default.post("plugin/send", json={**task(role), "topic": "🌠" * 60})
+                default.post(
+                    "plugin/send",
+                    json={
+                        **task(role),
+                        "topic": "🌠" * 60,
+                        "from_agent_id": couriers[default]["agent_id"],
+                        "from_agent_version": 1,
+                    },
+                )
                 .raise_for_status()
                 .json()
             )
@@ -144,6 +241,11 @@ def test_feed_max_length_and_mixed_terminal_states(lab, people):
         frame = read(device)
         detailed = device.get("desk", headers={"X-Desk-Details": "1"}).raise_for_status()
         assert FEED_BYTES < len(detailed.content) <= DETAIL_BYTES
+        full = device.get("desk", headers={**PORTRAITS, "X-Desk-Details": "1"}).raise_for_status()
+        assert len(detailed.content) < len(full.content) <= PORTRAIT_BYTES
+        all_rows = full.json()["team"]
+        assert all(r["peer_agent"] == "🎨" * 20 for r in all_rows["feed"]["in"])
+        assert all(len(r["peer_avatar"]) == 256 for r in all_rows["slots"])
         for side in ("in", "out"):
             assert all(r["mission"] == "🚀" * 240 for r in detailed.json()["team"]["feed"][side])
             assert len(frame[side]) == FEED_LIMIT

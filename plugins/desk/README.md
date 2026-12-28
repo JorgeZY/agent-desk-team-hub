@@ -20,10 +20,13 @@
 | 生成个人形象 | `/desk:avatar` 加描述 |
 | 管理角色与项目职责 | `/desk:agent` 加描述，留空列出自己的角色 |
 | 查找与委派 | `/desk:find`、`/desk:delegate` |
+| 让当前会话里的 Agent 送信 | `/desk:delegate 请让我的研究员松果送信，问小林的产品小獭，周五能演示批量导出吗？` |
 | 查看问题、选择「我来处理」或「婉拒」、跟踪进度 | `/desk:inbox` |
 | 准备答复 | `/desk:reply` |
 | 核对并提交或丢弃本地预览 | 亲自输入对应的 `/desk:confirm` 或 `/desk:discard` 命令 |
 | 查看个人 API 和硬件 | `/desk:device` |
 | 撤销本机连接 | `/desk:disconnect` |
+
+委派时默认展示你自己的像素形象。选择一个本会话已发布的 Agent 送信后，对方会看到你的名字、送信 Agent 的名字和形象。两种方式都保留被问的 Agent，答复始终回到发起会话。送信前核对预览里的 `visitor`。形象在发出时保存，之后改装不会改变旧问题。网页问答和升级过的 Agent Desk 都能显示双方形象。`/desk:device` 的 `visitor_portraits` 表示本机 Bridge 与小屏支持双头像。
 
 只在可信电脑和项目中启用。个人连接存放在用户目录的 `.agent-desk` 中。不要把任何连接文件粘贴给模型。私有工作说明不发给 Hub，但会供本人的 Claude Code 处理。详见[接入与排障](https://github.com/JorgeZY/agent-desk-team-hub/blob/main/docs/CLAUDE_CODE.md)。

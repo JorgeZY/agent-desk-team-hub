@@ -140,4 +140,12 @@ CREATE TABLE IF NOT EXISTS plugin_agents (
 CREATE TABLE IF NOT EXISTS screen_topics (
   credential TEXT PRIMARY KEY REFERENCES connections(credential) ON DELETE CASCADE
 );
-PRAGMA user_version=4;
+-- v5. The visitor is presentation only. Sending and replying still use the
+-- two original routes. Old questions have no row and use the public profile.
+CREATE TABLE IF NOT EXISTS letter_portraits (
+  letter TEXT PRIMARY KEY REFERENCES plugin_mail(letter) ON DELETE CASCADE,
+  sender_avatar TEXT NOT NULL,
+  from_agent TEXT,
+  target_avatar TEXT NOT NULL
+);
+PRAGMA user_version=5;

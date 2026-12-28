@@ -30,8 +30,10 @@ def conflict():
 
 
 COLUMNS = """l.*,r.agent_id,r.agent_name,r.agent_version,r.project,r.mission,r.picked_at,
+             pic.sender_avatar,pic.from_agent,pic.target_avatar,
              EXISTS(SELECT 1 FROM plugin_mail p WHERE p.letter=l.id) AS by_plugin"""
 BASE = """FROM letters l LEFT JOIN letter_routes r ON r.letter=l.id
+          LEFT JOIN letter_portraits pic ON pic.letter=l.id
           LEFT JOIN agents a ON a.id=r.agent_id"""
 # Use the same predicate for direct reads, idempotent retries, replies, counts and search.
 VISIBLE = """(:browser OR :plugin=EXISTS(SELECT 1 FROM plugin_mail p WHERE p.letter=l.id))
@@ -60,9 +62,14 @@ def lookup(db, user: Principal, letter: str):
     return row
 
 
-def summary(row):
+def summary(row, *, portraits=False):
     return {
         "by_plugin": bool(row["by_plugin"]),
+        **(
+            {k: row[k] for k in ("sender_avatar", "from_agent", "target_avatar") if row[k]}
+            if portraits
+            else {}
+        ),
         **{
             k: row[k]
             for k in (
@@ -110,6 +117,7 @@ def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
              AND ({filters[view]})
              AND (:q='' OR instr(lower(l.topic),lower(:q))>0
                    OR instr(lower(r.agent_name),lower(:q))>0 OR instr(lower(r.project),lower(:q))>0
+                   OR (:browser AND instr(lower(pic.from_agent),lower(:q))>0)
                    OR instr(lower(m.name),lower(:q))>0 OR instr(lower(m.agent),lower(:q))>0)"""
     params = {
         **audience(user),
@@ -125,14 +133,18 @@ def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
             LIMIT :limit OFFSET :offset""",
         params,
     ).fetchall()
-    return {"items": [summary(r) for r in rows], "more": offset + len(rows) < total, "total": total}
+    return {
+        "items": [summary(r, portraits=user.kind == "browser") for r in rows],
+        "more": offset + len(rows) < total,
+        "total": total,
+    }
 
 
 def detail(db, user: Principal, row):
     if "agent_id" not in row.keys():  # noqa: SIM118 - sqlite3.Row iterates values
         row = lookup(db, user, row["id"])
     if row["by_plugin"] and user.kind == "browser":
-        record = summary(row)
+        record = summary(row, portraits=True)
         # Only the two participants see the original public role description.
         # Never resolve this against the current card or return private content.
         record["mission"] = row["mission"]

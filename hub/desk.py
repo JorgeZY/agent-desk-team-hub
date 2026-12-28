@@ -10,10 +10,26 @@ SLOT_LIMIT = 3
 FEED_LIMIT = 6
 FEED_BYTES = 12288
 DETAIL_BYTES = 24576
+PORTRAIT_BYTES = 32768
+PORTRAIT_SLOT_BYTES = 4096
 KINDS = {"draft": "send", "open": "accept", "accepted": "reply", "replied": "review"}
 
 
-def questions(db, user, details):
+def pictures(row, portraits, incoming, limit=20):
+    """Keep the target Agent and the other side's visitor strictly separate."""
+    if not portraits or not row["agent_name"]:
+        return {"avatar": row["avatar"]}
+    visitor = row["sender_avatar"] if incoming else None
+    images = {
+        "avatar": row["target_avatar"] or row["avatar"],
+        "peer_avatar": visitor or row["member_avatar"],
+    }
+    if incoming and row["from_agent"]:
+        images["peer_agent"] = row["from_agent"][:limit]
+    return images
+
+
+def questions(db, user, details, portraits):
     # A short-lived display identity prevents false alerts when a Desk is re-paired.
     # The snapshot has no raw member, route, session, project or letter identifiers.
     stream = digest(user.credential + ":feed")[:16]
@@ -21,10 +37,12 @@ def questions(db, user, details):
     for direction, mine, peer in (("in", "recipient", "sender"), ("out", "sender", "recipient")):
         rows = db.execute(
             f"""SELECT l.id,l.topic,l.state,m.name,r.agent_name,r.picked_at,r.mission,
-                       coalesce(a.avatar,m.avatar) AS avatar,
+                       coalesce(a.avatar,m.avatar) AS avatar,m.avatar AS member_avatar,
+                       pic.sender_avatar,pic.from_agent,pic.target_avatar,
                        max(l.updated,coalesce(r.picked_at,0)) AS changed
                 FROM letters l JOIN members m ON m.id=l.{peer}
                 LEFT JOIN letter_routes r ON r.letter=l.id
+                LEFT JOIN letter_portraits pic ON pic.letter=l.id
                 LEFT JOIN agents a ON a.id=r.agent_id
                 JOIN history h ON h.letter=l.id AND h.version=l.version
                 WHERE l.{mine}=? AND l.sent IS NOT NULL
@@ -36,7 +54,7 @@ def questions(db, user, details):
                 "key": digest(stream + r["id"])[:16],
                 "peer": r["name"],
                 "agent": r["agent_name"] or "",
-                "avatar": r["avatar"],
+                **pictures(r, portraits, direction == "in"),
                 "topic": r["topic"],
                 # Public job summary at the time of the question, never local instructions.
                 **({"mission": r["mission"]} if details and r["mission"] else {}),
@@ -56,14 +74,17 @@ def questions(db, user, details):
     return feed
 
 
-def preview(db, user: Principal, *, feed=False, details=False) -> dict:
+def preview(db, user: Principal, *, feed=False, details=False, portraits=False) -> dict:
     if user.scope != "screen":
         user.human()
+        portraits = False
     owner = db.execute("SELECT avatar,agent,name FROM members WHERE id=?", (user.id,)).fetchone()
     rows = db.execute(
-        """SELECT l.state,m.name,coalesce(a.avatar,m.avatar) AS avatar,r.agent_name,
+        """SELECT l.state,l.recipient,m.name,coalesce(a.avatar,m.avatar) AS avatar,r.agent_name,
+                  m.avatar AS member_avatar,pic.sender_avatar,pic.from_agent,pic.target_avatar,
                   count(*) OVER () AS total FROM letters l
            LEFT JOIN letter_routes r ON r.letter=l.id
+           LEFT JOIN letter_portraits pic ON pic.letter=l.id
            LEFT JOIN agents a ON a.id=r.agent_id
            JOIN members m ON m.id=CASE WHEN l.sender=? THEN l.recipient ELSE l.sender END
            WHERE (l.sender=? AND l.state IN ('draft','replied'))
@@ -82,7 +103,7 @@ def preview(db, user: Principal, *, feed=False, details=False) -> dict:
             {
                 "kind": KINDS[r["state"]],
                 "peer": r["name"][:10],
-                "avatar": r["avatar"],
+                **pictures(r, portraits, r["recipient"] == user.id, limit=10),
                 **({"agent": r["agent_name"][:10]} if r["agent_name"] else {}),
             }
             for r in rows
@@ -95,10 +116,11 @@ def preview(db, user: Principal, *, feed=False, details=False) -> dict:
             "SELECT 1 FROM screen_topics WHERE credential=?", (user.credential,)
         ).fetchone()
     ):
-        team["feed"] = questions(db, user, details)
+        team["feed"] = questions(db, user, details, portraits)
     payload = {"team": team}
-    if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf8")) > (
-        (DETAIL_BYTES if details else FEED_BYTES) if "feed" in team else MAX_BYTES
-    ):
+    budget = PORTRAIT_SLOT_BYTES if portraits else MAX_BYTES
+    if "feed" in team:
+        budget = PORTRAIT_BYTES if portraits else (DETAIL_BYTES if details else FEED_BYTES)
+    if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf8")) > budget:
         raise RuntimeError("Team preview exceeds its separate byte budget")
     return payload

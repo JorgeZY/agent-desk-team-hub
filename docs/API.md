@@ -1,4 +1,4 @@
-# TeamHub 0.5 的 HTTP 与数据边界
+# TeamHub 0.6 的 HTTP 与数据边界
 
 API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使用 `GET /healthz`。Hub 是单 worker 的 FastAPI 服务。一个团队使用一个本地 SQLite WAL 卷。API 负责账号、路由、投递与版本一致性，不调用模型、不访问个人文件和串口。WebSocket 只是刷新通知。
 
@@ -48,6 +48,19 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 
 已单独授权的 `screen_` 凭据发送 `X-Desk-Feed: 2` 才获得 `team.feed`。默认整个响应不超过 12288 字节。`in` 和 `out` 各取最近变更的 6 条已发问题，保留终态，排除草稿。行字段为 `key,peer,agent,avatar,topic,stage`。`peer` 对收到的问题是提问人，对发出的问题是接收人。`agent` 保留提问当时的角色名。同时带 `X-Desk-Details: 1` 时，每行可带 `mission`，取自提问时的公开职责，最多 240 字，此时整个响应不超过 24576 字节。缺少介绍时省略。两个请求头都不授予权限。`stage` 为 `open,accepted,working,replied,done,declined,cancelled,expired` 之一，`working` 由 `accepted` 加 `picked_at` 推导。`stream,notice,key` 为只用于显示和去重的标记，不可用于查询信件。字段验证、降级和通知逻辑见[硬件协议](AGENT_DESK.md)。
 
+### 来访者形象
+
+只读 `screen_` 凭据另带 `X-Desk-Portraits: 1` 后，指定了 Agent 的摘要和问题行可带以下字段。单独发送这个请求头不会开启标题、介绍或提醒。未协商时沿用原字段与字节上限。
+
+| 字段 | 收到的问题 | 发出的问题 |
+| --- | --- | --- |
+| `peer` | 发起账号的当前显示名 | 目标 Agent 所属账号的当前显示名 |
+| `peer_avatar` | 发出时的个人形象或本人指定的送信 Agent 形象 | 目标 Agent 所属成员的当前个人形象 |
+| `peer_agent` | 仅指定 Agent 送信时出现，取发出时的名字 | 不返回 |
+| `agent`、`avatar` | 被问的 Agent 名字和形象 | 被问的 Agent 名字和形象 |
+
+形象值是预设键或 256 位小写十六进制网格。`slots` 中的人名和角色名最多 10 字，`feed` 最多 20 字。无快照的旧问题沿用现有个人和目标名片。未指定 Agent 的历史信件仍为单头像。协商形象时响应上限为摘要 4096 字节，含列表 32768 字节。
+
 `GET /api/v1/personal` 属于个人电脑上的 **Bridge**，与 Hub 分开监听。详见[硬件接入](AGENT_DESK.md)。
 
 ## 名片与路由
@@ -75,9 +88,11 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 | 回复 | `POST /plugin/{id}/reply`，`{"answer":"…","source":"…","version":3,"draft_version":0}` | 要求已取件。在同一事务发布并清理中间记录，`replied`，版本 4 |
 | 完成 | 发起会话使用 `POST /plugin/{id}/decide`，`{"action":"done","version":4}` | `done`。`decline` 供接收方婉拒，`cancel` 供发起方撤回，两者限 open 或 accepted |
 
+`POST /plugin/send` 默认用本人头像。若用 Agent 送信，在同一请求中同时给出 `from_agent_id` 和 `from_agent_version`。两项必须匹配本人、当前会话内已发布且未暂停的插件角色。只传一项、伪造头像或角色不属于本人返回 422，错误会话或非插件角色返回 403，暂停或旧版本返回 409。Hub 在同一事务写 `letter_portraits`、发布问题，失败整体回滚。不接受直接传入的像素、姓名或真实会话 ID。无需在客户端保存新身份。相同 `client_id` 的重试保留原图，修改代送选择后重用同一键会冲突。
+
 `topic` 最多 60 字，`question` 最多 2000 字，`ttl` 1–168 小时，默认 24。确认处理不延长到期时间。已发布答复最长 4000 字，来源 300 字，发布后不随原委派过期。
 
-`GET /letters` 与 `GET /letters/{id}` 兼容网页进度和历史信件。新任务的网页详情只返回摘要与当时的公开角色介绍 `mission`，已完成的任务另保留 `replied_at` 以同时显示答复与完成时间，无法通过旧的草稿、回复、动作端点操作。参与者的合规插件凭据才可按状态读详情，非参与者即使是管理员也不可见。SQLite 仍保存已发送的正文和答复，具备主机或备份读取权限的运维人员能读到原文。此设计没有端到端加密。
+`GET /letters` 与 `GET /letters/{id}` 兼容网页进度和历史信件。参与双方用浏览器读取的列表和详情可带 `sender_avatar,target_avatar` 及可选 `from_agent`，按送信角色名搜索也仅适用于浏览器。详情附上当时的公开角色介绍 `mission`，已完成的任务另保留 `replied_at` 以同时显示答复与完成时间，无法通过旧的草稿、回复、动作端点操作。参与者的合规插件凭据才可按状态读详情，非参与者即使是管理员也不可见。SQLite 仍保存已发送的正文和答复，具备主机或备份读取权限的运维人员能读到原文。此设计没有端到端加密。
 
 旧接口 `POST /letters`、`PUT /letters/{id}`、`PUT /letters/{id}/reply` 和 `POST /letters/{id}/actions` 保留给兼容客户端和旧信件。旧资料见 [0.2 契约](https://github.com/JorgeZY/agent-desk-team-hub/blob/acd1d73216b073af4141edd2433feff0a8173441/docs/API.md)。
 

@@ -20,7 +20,7 @@
 
 从登录后的团队 HTTPS 站点或本机回环地址打开「连接插件 → 安装插件和获取配对码 → 没有仓库权限？」，下载 `agent-desk-marketplace.zip`。管理员也可以从可信渠道分发同一压缩包。解压到固定目录，确认目录中有 `.claude-plugin/marketplace.json` 和 `plugins/desk/`。第一条命令改为 `/plugin marketplace add <解压目录的绝对路径>`，其余步骤完全一致。升级时将新版市场包解压到同一目录，再更新插件。市场包只含插件代码与清单，没有任何配对信息。
 
-## 从 0.4 升级
+## 从 0.4 或 0.5 升级
 
 使用 Git 市场的成员在终端中依次执行以下命令。离线安装的成员先用新版压缩包更新原市场目录。升级前保存正在进行的工作，重启 Claude Code 后在原项目恢复会话。只升级插件无需重新配对。
 
@@ -30,7 +30,7 @@ claude plugin update desk@agent-desk
 claude plugin list
 ```
 
-列表应显示 `desk@agent-desk` 版本 `0.5.0`。不更新插件也能在网页看到新版个人形象。8 种随机伙伴和 `/desk:device` 的 `agent_descriptions` 检测由新版插件提供，屏上职责还需要[新版 Bridge 和设备固件](AGENT_DESK.md)。
+列表应显示 `desk@agent-desk` 版本 `0.6.0`。先升级 Hub，再更新插件。旧插件仍能发出带个人形象的问题。指定自己的 Agent 送信需要新版插件。设备同时显示两种形象需要[新版 Bridge 和固件](AGENT_DESK.md)。正常升级无需重新配对。
 
 ## 每台电脑首次配对
 
@@ -48,7 +48,11 @@ claude plugin list
 
 ## 个人形象与项目角色
 
-个人资料只有显示名和形象。在当前会话输入 `/desk:avatar 背着相机、戴蓝色围巾的橘猫`，查看终端近似预览后按提示亲自确认。也可以从「小镇设置 → 个人形象」复制[头像规范](AVATAR.md)交给自己的 AI，导入 JSON 后核对颜色。0.5 插件为新 Agent 优先挑选尚未用过的造型，编辑职责或个人头像不会改变既有伙伴。
+个人资料只有显示名和形象。在当前会话输入 `/desk:avatar 背着相机、戴蓝色围巾的橘猫`，查看终端近似预览后按提示亲自确认。也可以从「小镇设置 → 个人形象」复制[头像规范](AVATAR.md)交给自己的 AI，导入 JSON 后核对颜色。插件为新 Agent 优先挑选尚未用过的造型，编辑职责或个人头像不会改变既有伙伴。
+
+## 谁来送信
+
+默认使用你的个人形象。也可以输入 `/desk:delegate 请让我的研究员松果送信，问小林的产品小獭，周五能演示批量导出吗？`。只有在本会话创建并且尚未暂停的 Agent 才能送信。插件在本机预览中显示 `visitor`，你确认后才发出。收件人会看到「来自 阿哲 · 研究员松果」，以及被问的 Agent「产品小獭」。答复仍在你发起委派的原会话领取。对方不会因收到头像而获得访问你项目的权限。
 
 ## 使用项目角色
 
@@ -87,5 +91,5 @@ claude plugin list
 | 没有预览或出现缺少 DESK_RESULT | 检查用户策略和当前 CLI 是否支持 [UserPromptExpansion](https://code.claude.com/docs/en/hooks#userpromptexpansion) 与 Skill 工具。不要手工伪造 Hook |
 | 手机能打开但另一台电脑配对失败 | 回环地址只指当前设备。明文局域网地址用于受控预览。正式部署用 HTTPS，确保浏览器、Node 和 Bridge 信任同一证书链 |
 | 有小镇账号却看不到某个 Agent | 本人未升级的旧角色在「我的 Agent」里。插件查找会跳过自己、暂停和未升级的角色 |
-| 设备没有「设置 → 问答」或只显示摘要 | 用 `/desk:device` 核对 `screen_live`、`team_display`、`question_display`、`agent_descriptions` 与 `question_titles`。详见[设备排查](AGENT_DESK.md)。稳定版 0.5.2 没有问答页 |
+| 设备没有「设置 → 问答」或只显示摘要 | 用 `/desk:device` 核对 `screen_live`、`team_display`、`question_display`、`agent_descriptions`、`visitor_portraits` 与 `question_titles`。详见[设备排查](AGENT_DESK.md)。稳定版 0.5.2 没有问答页 |
 | 电脑离线 | 任务在时限内排队。重新打开绑定的会话后输入 `/desk:inbox`，网页不显示成员在线状态 |

@@ -37,6 +37,7 @@ def desk_preview(request: Request):
                 user,
                 feed=request.headers.get("x-desk-feed") == "2",
                 details=request.headers.get("x-desk-details") == "1",
+                portraits=request.headers.get("x-desk-portraits") == "1",
             )
     with request.app.state.store.connect() as db:
         return desk.preview(db, identify(request, db))
@@ -150,7 +151,7 @@ async def lifespan(app):
 def create_app(folder=None, origin=None):
     app = FastAPI(
         title="TeamHub",
-        version="0.5.0",
+        version="0.6.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,

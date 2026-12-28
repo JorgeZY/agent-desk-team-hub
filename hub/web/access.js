@@ -200,7 +200,7 @@ actions.connect = async () => {
    <details ${tokens.some((t) => t.scope === 'plugin') ? '' : 'open'}><summary>安装插件和获取配对码</summary>${setupCommands()}</details></section>
    <form data-form="pair" class="pair-form">
     <label>本机配对码<input name="code" autocomplete="off" autocapitalize="characters" required maxlength="9" placeholder="8 位字母与数字"></label>
-    <label class="desk-choice"><input type="checkbox" name="screen"><span><strong>连接我的 Agent Desk</strong><small>在设备上显示待办、同事和 Agent 形象。</small></span></label>
+    <label class="desk-choice"><input type="checkbox" name="screen"><span><strong>连接我的 Agent Desk</strong><small>在小屏显示待办、送信的同事或 Agent 形象，以及被问的 Agent。</small></span></label>
     <label class="desk-choice topic-choice" hidden><input type="checkbox" name="topics"><span><strong>显示问题标题和 Agent 介绍</strong><small>小屏显示我收发的问题标题、对方姓名、Agent 名字、公开介绍和进度。正文与答复留在原会话。</small></span></label>
     ${hint('只输入自己刚在 Claude Code 里生成的配对码。此电脑将能以你的身份处理团队委派。')}
     <div class="form-actions">${submit('确认配对', 'plug')}</div>

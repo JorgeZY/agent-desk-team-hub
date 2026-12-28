@@ -1,6 +1,6 @@
 {
   "name": "desk",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "用当前 Claude Code 会话管理团队角色、处理委派并连接个人 Agent Desk。",
   "author": {
     "name": "JorgeZY"

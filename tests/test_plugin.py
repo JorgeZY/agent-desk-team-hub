@@ -187,12 +187,12 @@ def test_upgrade_v2_keeps_bindings(lab, people, tmp_path):
         src.backup(dst)
         dst.executescript(
             "DROP TRIGGER disconnect_screen; DROP TABLE pairing; DROP TABLE connections;"
-            "DROP TABLE plugin_mail; DROP TABLE plugin_agents; PRAGMA user_version=2;"
+            "DROP TABLE letter_portraits; DROP TABLE plugin_mail; DROP TABLE plugin_agents; PRAGMA user_version=2;"
         )
     other.initialize()
     other.initialize()
     with other.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         assert (
             db.execute(
                 "SELECT agent_id FROM letter_routes WHERE letter=?", (before["id"],)

@@ -31,6 +31,12 @@ sequenceDiagram
 | 小屏 | 单独的 `screen_` 令牌，只读该成员的摘要。授权详情后，可看「问我的」与「我问的」各 6 条，包含对方姓名、问题标题、目标 Agent 名字、发出时的公开介绍和进度。无会话路由或读正文能力 |
 | 委派 | 目标 Agent 加发起会话。Hub 固定目标，并在发出时保存该名片的版本、名称、职责和项目别名。改名不会把已发任务转到另一个 Agent |
 
+## 送信角色与答复路径
+
+- 发起人不需要先创建 Agent。普通委派用个人形象。明确指定代送时，插件只从 `mine` 中选择 `here`、`plugin_ready` 且未暂停的本人角色，预览送信身份，与目标角色分开确认。
+- `POST /plugin/send` 只额外接受配对的 `from_agent_id` 与 `from_agent_version`。Hub 在同一事务内检查当前所有者、绑定、版本和状态。`letter_portraits` 记录送信像素、可选代送角色名和目标像素，不复制工作说明、会话或权限。重复提交同一请求读取原记录。更换代送角色需要新的委派。
+- `letter_routes.origin` 仍是发起会话，目标继续使用 `agent_id` 的原绑定。送信者的图片、名字、当前可用性均不参与投递、取件和答复路由。协议图见 [Agent Desk](AGENT_DESK.md)。
+
 ## 插件如何绑定
 
 [入口](../plugins/desk/bin/entry.mjs) 从标准输入消费 Claude Code 的结构化 Hook 事件。不会读取 transcript 文件、枚举会话、记录或上传普通提示词。项目使用 `CLAUDE_PROJECT_DIR`，缺失时才取事件的 `cwd`，解析真实路径，Windows 上再规范化大小写及分隔符。

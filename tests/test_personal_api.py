@@ -1,14 +1,20 @@
 """Opt-in: production plugin -> Hub -> sibling Bridge -> /desk:device, on loopback."""
 
+import json
 import os
+import re
+import subprocess
+import sys
 import threading
+from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from test_agents import CARD, session, task
+from test_agents import CARD, register, session, task
 from test_native_plugin import NODE, Desk
 from test_plugin import pair
+from test_town import display
 
 REPO = os.getenv("TEAM_HUB_DESK_REPO")
 
@@ -20,6 +26,10 @@ def test_personal_api(tmp_path, monkeypatch, lab, people):
     from desk_personal import PersonalDesk
 
     _, sender, receiver = people
+    custom = "cf01" * 64
+    sender.put(
+        "me", json={"name": sender.me["name"], "avatar": custom, "version": 1}
+    ).raise_for_status()
     product = Desk(tmp_path, "product")
     config = product.pair(lab, receiver, True)
     avatar = "12af" * 64
@@ -44,6 +54,7 @@ def test_personal_api(tmp_path, monkeypatch, lab, people):
                 {
                     "kind": "accept",
                     "peer": sender.me["name"],
+                    "peer_avatar": custom,
                     "agent": CARD["name"],
                     "avatar": avatar,
                 }
@@ -69,8 +80,19 @@ def test_personal_api(tmp_path, monkeypatch, lab, people):
             assert (item["topic"], item["stage"]) == (work["topic"], "accepted")
             assert item["peer"] == sender.me["name"] and item["agent"] == role["name"]
             assert item["mission"] == role["mission"]
+            assert item["peer_avatar"] == custom and item["avatar"] == avatar
             assert work["question"] not in str(snapshot)
             assert "feed" not in (tmp_path / "live.json").read_text(encoding="utf8")
+            assert custom not in (tmp_path / "live.json").read_text(encoding="utf8")
+            local = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            try:
+                local.request("GET", "/status")
+                status = local.getresponse()
+                assert status.status == 200
+                raw = status.read()
+                assert custom.encode() not in raw and b"peer_avatar" not in raw
+            finally:
+                local.close()
             actual = product.command("device")
             assert actual["question_titles"] and not actual["question_display"]
             assert not actual["agent_descriptions"]
@@ -78,9 +100,13 @@ def test_personal_api(tmp_path, monkeypatch, lab, people):
             server.device.status.return_value = {"status": "LIVE=1 TEAM=1 TEAM_FEED=2"}
             legacy = product.command("device")
             assert legacy["question_display"] and not legacy["agent_descriptions"]
-            server.device.status.return_value = {"status": "LIVE=1 TEAM=1 TEAM_FEED=2 TEAM_DESC=1"}
+            assert not legacy["visitor_portraits"]
+            server.device.status.return_value = {
+                "status": "LIVE=1 TEAM=1 TEAM_FEED=2 TEAM_DESC=1 TEAM_PEER=1"
+            }
             actual = product.command("device")
             assert actual["question_display"] and actual["agent_descriptions"]
+            assert actual["visitor_portraits"] and custom not in str(actual)
             server.device = None
             assert work["topic"] not in str(actual)
             assert role["mission"] not in str(actual)
@@ -100,3 +126,105 @@ def test_personal_api(tmp_path, monkeypatch, lab, people):
             server.shutdown()
             thread.join(timeout=3)
             assert not thread.is_alive()
+
+
+@pytest.mark.skipif(not REPO or not NODE, reason="set TEAM_HUB_DESK_REPO and install Node.js")
+def test_visitor_usb_frame(tmp_path, monkeypatch, lab, people, robot_pixels):
+    """Render a real Bridge frame, using a serial stand-in and only synthetic accounts."""
+    monkeypatch.syspath_prepend(str(Path(REPO).resolve(strict=True) / "bridge"))
+    from desk_bridge import DeskDevice, DeskStore
+    from desk_personal import BASES, PersonalDesk
+
+    _, sender, receiver = people
+    sender.put("me", json={"name": "小林", "avatar": "panda", "version": 1}).raise_for_status()
+    source = Desk(tmp_path, "visitor")
+    source.pair(lab, sender)
+    source.confirm(source.run("avatar", pixels=robot_pixels))
+    costume = source.confirm(source.run("create", **{**CARD, "name": "研究员松果"}))["role"]
+    device, recipient, _ = display(lab, receiver)
+    target = register(recipient, name="产品小獭", avatar="fox", mission="核对演示范围")
+    for personal in (False, True):
+        visitor = (
+            {}
+            if personal
+            else {"from_agent_id": costume["agent_id"], "from_agent_version": costume["version"]}
+        )
+        preview = source.run(
+            "delegate",
+            agent_id=target["agent_id"],
+            agent_version=target["version"],
+            topic="周五能演示批量导出吗？" if personal else "支持哪些导出格式？",
+            question="synthetic private details",
+            **visitor,
+        )
+        assert source.confirm(preview)["committed"] == "delegate"
+
+    link = tmp_path / "desk-link.json"
+    token = device.headers["Authorization"].split()[1]
+    link.write_text(json.dumps({"url": lab.url, "token": token}), encoding="utf8")
+    store = DeskStore()
+    store.personal = PersonalDesk(link)
+    store.personal.poll()
+    serial = Mock()
+    serial.Serial.return_value.is_open = True
+    monkeypatch.setitem(sys.modules, "serial", serial)
+    desk = DeskDevice("simulated")
+    desk.link.read_all.return_value = (
+        b"DESK/1 PSRAM=1 LIVE=1 TEAM=1 TEAM_FEED=2 TEAM_DESC=1 TEAM_PEER=1\nTOUCH/1 REPORTS=12\n"
+    )
+    desk.link.write.side_effect = len
+    desk.publish(store.snapshot())
+    wire = b"".join(call.args[0] for call in desk.link.write.call_args_list).splitlines()[0]
+    assert b"synthetic private details" not in wire and token.encode() not in wire
+    rows = json.loads(wire)["team"]["feed"]["in"]
+    assert [row["peer_avatar"] for row in rows] == ["".join(robot_pixels), BASES["mint"]]
+    assert [row.get("peer_agent") for row in rows] == [None, costume["name"]]
+    assert all(row["avatar"] == BASES["fox"] and row["peer"] == "小林" for row in rows)
+    if simulator := os.getenv("TEAM_HUB_DESK_SIM"):
+        frame = tmp_path / "frame.json"
+        frame.write_bytes(wire)
+        ppm = tmp_path / "visitors.ppm"
+        subprocess.run(
+            [
+                str(Path(simulator).resolve(strict=True)),
+                "--headless",
+                "--live-file",
+                str(frame),
+                "--hub",
+                "--snapshot",
+                str(ppm),
+            ],
+            check=True,
+            cwd=tmp_path,
+            timeout=20,
+            env={**os.environ, "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"},
+        )
+        pixels = ppm.read_bytes()
+        header = b"P6\n480 272\n255\n"
+        assert pixels.startswith(header) and len(pixels) == len(header) + 480 * 272 * 3
+        rgb = pixels[len(header) :]
+        # Compare every opaque pixel against the Hub palette. The active
+        # visitor can hop two pixels while the target stands still.
+        art = (Path(__file__).resolve().parents[1] / "hub/web/art.js").read_text(encoding="utf8")
+        colors = re.findall(
+            r"#([0-9a-f]{6})", art.split("export const palette = [")[1].split("]")[0]
+        )
+        assert len(colors) == 15
+        palette = [None, *map(bytes.fromhex, colors)]
+
+        def matches(grid, left, top):
+            for i, key in enumerate(grid):
+                if key == "0":
+                    continue
+                start = ((top + 2 * (i // 16)) * 480 + left + 2 * (i % 16)) * 3
+                for offset in (start, start + 480 * 3):
+                    if rgb[offset : offset + 6] != palette[int(key, 16)] * 2:
+                        return False
+            return True
+
+        for index, row in enumerate(rows):
+            y = 66 + index * 73
+            assert any(matches(row["peer_avatar"], 22, y - hop) for hop in (0, 2))
+            assert matches(row["avatar"], 78, y)
+        if capture := os.getenv("TEAM_HUB_DESK_SHOT"):
+            Path(capture).write_bytes(pixels)

@@ -178,6 +178,14 @@ class Instance:
                         "client_id": secrets.token_hex(16),
                         "agent_id": recipient.card["agent_id"],
                         "agent_version": recipient.card["version"],
+                        **(
+                            {
+                                "from_agent_id": sender.card["agent_id"],
+                                "from_agent_version": sender.card["version"],
+                            }
+                            if i % 2
+                            else {}
+                        ),
                         "topic": f"资料核对 {i}",
                         "question": "哪一版资料可供演示？",
                     },
@@ -249,8 +257,20 @@ class Instance:
             row = peer.desk.call("desk")["team"]["feed"]["in"][0]
             assert row["mission"] == "核对资料并给出公开依据"
             assert set(row) == {"peer", "agent", "avatar", "topic", "stage", "key", "mission"}
+        for api, _ in pairs:
+            api.desk.web.addheaders.append(("X-Desk-Portraits", "1"))
+        sent = sender.desk.call("desk")["team"]["feed"]
+        assert all(row["peer_avatar"] and "peer_agent" not in row for row in sent["out"])
+        for i, (peer, _) in enumerate(pairs[1:]):
+            row = peer.desk.call("desk")["team"]["feed"]["in"][0]
+            assert row["avatar"] == peer.card["avatar"]
+            if i % 2:
+                assert row["peer_agent"] == sender.card["name"]
+                assert row["peer_avatar"] == sender.card["avatar"]
+            else:
+                assert "peer_agent" not in row and row["peer_avatar"] == first.call("me")["avatar"]
         print(
-            "PASS 15 members, 14 exchanges, 3 legacy slots, private two-way titles and missions",
+            "PASS 15 members, 14 exchanges, 3 legacy slots, private titles, missions and both portrait modes",
             flush=True,
         )
         snapshot = self.manage("backup")

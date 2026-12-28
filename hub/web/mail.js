@@ -57,12 +57,20 @@ let offset = 0,
   pageRequest = 0,
   searchTimer
 const pageLength = 25
+// A new letter freezes both designs. Older questions can still use the current
+// directory entries. The visitor never changes the sender or the addressee.
+const visitor = (l) => l.sender_avatar || member(l.sender).avatar
+const target = (l) => l.target_avatar || findAgent(l.agent_id)?.avatar || member(l.recipient).avatar
 function row(l) {
   const p = other(l)
-  const route = (mine(l) ? '发给 ' : '来自 ') + [p.name, l.agent_name].filter(Boolean).join(' · ')
+  const pair = l.by_plugin && l.agent_id
+  const route =
+    pair && !mine(l)
+      ? '来自 ' + [p.name, l.from_agent].filter(Boolean).join(' · ') + ' → ' + l.agent_name
+      : (mine(l) ? '发给 ' : '来自 ') + [p.name, l.agent_name].filter(Boolean).join(' · ')
   return `<button type="button" data-action="letter" data-id="${l.id}" class="mail-row">
- ${avatar(findAgent(l.agent_id)?.avatar || p.avatar, 46)}
- <span class="mail-subject"><strong>${e(l.topic)}</strong><small>${e(route)} · ${age(Math.max(l.updated, l.picked_at || 0))}</small></span>
+ ${pair ? `<span class="mail-pair" aria-hidden="true">${avatar(visitor(l), 40)}<i></i>${avatar(target(l), 40)}</span>` : avatar(findAgent(l.agent_id)?.avatar || p.avatar, 46)}
+ <span class="mail-subject"><strong>${e(l.topic)}</strong><small>${e(route)}<span class="mail-age"> · ${age(Math.max(l.updated, l.picked_at || 0))}</span></small></span>
  ${tag(l)}${icon('right', 16)}</button>`
 }
 export function mailPage() {
@@ -193,12 +201,15 @@ function progress(l) {
       : (l.state === 'accepted' && !sender) || (l.state === 'replied' && sender)
         ? '/desk:inbox ' + l.id
         : '/desk:inbox 信封 ' + l.id
-  const card = findAgent(l.agent_id)
+  const direction = (sender ? '发给 ' : '来自 ') + peer.name
+  const courier = l.from_agent ? (sender ? l.from_agent + ' 送信' : l.from_agent) : ''
+  const mode = ['replied', 'done'].includes(l.state) ? 'returning' : 'delivery'
   show(
     '问题进度',
-    `<div class="screen sample-room">${studio(card?.avatar || peer.avatar, 'letter')}
-   <div><span class="eyebrow">${sender ? '发给' : '来自'} ${e(peer.name)}${l.project ? ' · ' + e(l.project) : ''}</span><h3>${e(l.agent_name)}</h3>
-   ${l.mission ? `<p>${e(l.mission)}</p>` : ''}</div></div>
+    `<div class="screen sample-room delivery-room">${studio(target(l), mode, visitor(l))}
+   <div><span class="eyebrow">${e(direction)}${courier ? `<span> · ${e(courier)}</span>` : ''}</span>
+   <h3>${e(l.agent_name)}</h3>${l.project ? `<small>${e(l.project)}</small>` : ''}</div>
+   ${l.mission ? `<p>${e(l.mission)}</p>` : ''}</div>
    <div class="between"><h3>${e(l.topic)}</h3>${tag(l)}</div>
    <div class="timeline">${[
      ['已发出', l.sent],

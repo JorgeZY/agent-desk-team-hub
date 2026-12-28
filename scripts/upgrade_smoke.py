@@ -110,7 +110,7 @@ def upgrade(old_image):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--from-image", required=True, help="Locally retained Hub 0.1, 0.2 or 0.3 image tag"
+        "--from-image", required=True, help="Locally retained older Hub image tag (0.1 through 0.5)"
     )
     if not __debug__:
         raise SystemExit("Run with Python assertions enabled")

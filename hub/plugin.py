@@ -9,9 +9,9 @@ from contextlib import contextmanager
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import StringConstraints
+from pydantic import StringConstraints, model_validator
 
-from . import letters
+from . import agents, letters
 from . import models as m
 from .db import EVERYONE, alert, digest, expire, now
 from .marketplace import archive
@@ -46,6 +46,14 @@ class Send(m.NewLetter):
     recipient: None = None
     agent_id: m.ID
     agent_version: m.Version
+    from_agent_id: m.ID | None = None
+    from_agent_version: m.Version | None = None
+
+    @model_validator(mode="after")
+    def check_visitor(self):
+        if (self.from_agent_id is None) != (self.from_agent_version is None):
+            raise ValueError("the visiting Agent and its version must be specified together")
+        return self
 
 
 class Decision(m.Model):
@@ -239,6 +247,23 @@ def envelope(request: Request, letter: m.ID):
         return {**result, "allowed": actions, "peer": row["peer"]}
 
 
+def remember_portraits(db, user, letter, body):
+    """Resolve both sprites from trusted profiles inside the send transaction."""
+    name = None
+    if body.from_agent_id:
+        visitor = agents.target(db, body.from_agent_id, user.id, body.from_agent_version)
+        if not visitor["plugin_ready"] or visitor["binding"] != user.bound():
+            raise HTTPException(403, "仅可使用当前会话中自己的公开 Agent 形象")
+        avatar, name = visitor["avatar"], visitor["name"]
+    else:
+        avatar = db.execute("SELECT avatar FROM members WHERE id=?", (user.id,)).fetchone()[0]
+    db.execute(
+        """INSERT INTO letter_portraits(letter,sender_avatar,from_agent,target_avatar)
+           SELECT ?,?,?,avatar FROM agents WHERE id=?""",
+        (letter, avatar, name, body.agent_id),
+    )
+
+
 @router.post("/plugin/send")
 def send(request: Request, body: Send):
     with connected(request, write=True) as (db, user):
@@ -250,6 +275,7 @@ def send(request: Request, body: Send):
         if draft["version"] != 1:
             raise letters.conflict()
         row = routed(db, user, draft["id"], "sender")
+        remember_portraits(db, user, draft["id"], body)
         letters.apply_transition(db, user, row, m.Action(action="publish", version=1))
         return letters.summary(routed(db, user, row["id"], "sender"))
 

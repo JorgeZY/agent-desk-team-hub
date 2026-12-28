@@ -196,6 +196,7 @@ export async function personal() {
       team_display: info.usb?.team === true,
       question_display: info.usb?.feed === true,
       agent_descriptions: info.usb?.descriptions === true,
+      visitor_portraits: info.usb?.portraits === true,
       question_titles: info.team.topics === true,
       claude_online: count(info.claude?.online),
       claude_waiting: count(info.claude?.waiting),

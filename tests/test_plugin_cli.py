@@ -9,8 +9,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from test_agents import CARD
+from test_agents import CARD, register
 from test_claude_cli import CLI, fake_model  # noqa: F401
+from test_town import PORTRAITS, display
 
 pytestmark = pytest.mark.skipif(
     not CLI, reason="set TEAM_HUB_CLAUDE_BIN to the Claude Code executable"
@@ -19,7 +20,7 @@ pytestmark = pytest.mark.skipif(
 
 def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  # noqa: F811
     assert Path(CLI).is_absolute()
-    _, user, _ = people
+    _, user, recipient = people
     tmp = tmp_path
     project = tmp / "project space"
     project.mkdir()
@@ -127,6 +128,33 @@ def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  
     assert invoke(drawing["confirm"], sid, True)["committed"] == "avatar"
     assert user.get("me").json()["avatar"] == "".join(pixels)
     assert user.get("agents").json()["agents"][0]["avatar"] == CARD["avatar"]
+    # Deliver the portrait just drawn, then use an Agent from this same real
+    # Claude session. A separate read-only screen must keep both routes intact.
+    screen, recipient_session, _ = display(lab, recipient)
+    target = register(recipient_session, name="演示顾问", avatar="chick")
+    courier = created["role"]
+    request = dict(
+        op="delegate",
+        agent_id=target["agent_id"],
+        agent_version=target["version"],
+        topic="周四可以演示吗？",
+        question="private context",
+    )
+    for use_role in (False, True):
+        command = "/desk:delegate 问演示顾问，周四可以演示吗？"
+        if use_role:
+            command += " 让我的订单小獭送信。"
+            request.update(from_agent_id=courier["agent_id"], from_agent_version=courier["version"])
+        plan = invoke(command, sid, True, request)
+        expected = "我的 Agent · " + CARD["name"] if use_role else "我的个人形象"
+        assert plan["description"]["visitor"] == expected
+        assert invoke(plan["confirm"], sid, True)["committed"] == "delegate"
+        frame = screen.get("desk", headers=PORTRAITS).raise_for_status().json()["team"]
+        row = frame["feed"]["in"][0]
+        assert row["avatar"] == target["avatar"]
+        assert row["peer_avatar"] == (CARD["avatar"] if use_role else "".join(pixels))
+        assert row.get("peer_agent") == (CARD["name"] if use_role else None)
+        assert "private context" not in str(frame)
     assert not invoke("/desk:agent", str(uuid.uuid4()))["roles"][0]["here"]
     assert invoke("/desk:agent", sid, True)["roles"][0]["here"]
     assert invoke("/desk:disconnect", sid, True)["revoked"]

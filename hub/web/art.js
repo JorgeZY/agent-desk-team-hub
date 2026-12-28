@@ -512,6 +512,7 @@ export function room(canvas, avatar, t, mode = 'idle', guest = null, v = 1, part
     r(pot + (dx < 0 ? -6 : 2), 34 + j * 3, 5, 2, '#9aca72')
   }
   const pairing = guest !== null,
+    delivering = mode === 'delivery' || mode === 'returning',
     walk = mode === 'coming' || mode === 'leaving',
     partyPose = party || mode === 'cheer'
   const center = pairing ? 54 : 40
@@ -529,7 +530,11 @@ export function room(canvas, avatar, t, mode = 'idle', guest = null, v = 1, part
   }
   if (pairing) {
     const X = mode === 'coming' ? -14 + 35 * v : mode === 'leaving' ? 21 - 36 * v : 21
-    pet(g, X, partyPose ? 60 : 53, guest, t + 467, { joy: partyPose, move: walk, holding: !partyPose })
+    pet(g, X, partyPose ? 60 : 53, guest, t + 467, {
+      joy: partyPose,
+      move: walk,
+      holding: !partyPose && !delivering,
+    })
   }
   pet(g, center, partyPose ? 60 : 52, avatar, t, {
     joy: partyPose,
@@ -593,6 +598,14 @@ export function room(canvas, avatar, t, mode = 'idle', guest = null, v = 1, part
   if (mode === 'letter') {
     mail(g, pairing ? 17 : 56, 22 + (stage % 2), pal[2])
     spark(g, pairing ? 9 : 65, 16, '#fff3bd')
+  }
+  if (delivering && !partyPose) {
+    const returning = mode === 'returning'
+    const progress = Math.min(1, Math.max(0, ((t % 3000) - 560) / 1650))
+    const x = 22 + (returning ? 1 - progress : progress) * 31
+    const y = 16 - Math.sin(Math.PI * progress) * 6
+    mail(g, x, y, returning ? '#31977b' : '#dd5c39')
+    if (progress > 0 && progress < 1) spark(g, ix(x) + (returning ? 11 : -11), ix(y) + 2, '#fff3bd', 1)
   }
   if (partyPose) {
     for (let j = 0; j < 18; j++) {

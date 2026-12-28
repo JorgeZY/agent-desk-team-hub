@@ -2,7 +2,7 @@
 
 **一个团队，一座小镇。每个项目角色都由创建它的 Claude Code 会话负责。**
 
-0.5 面向十几人的 Claude Code 团队。在小镇里点居民看他创建的 Agent，点身边的小伙伴直接打开项目名片。个人电脑上的 `desk` 插件负责创建、查找、委派和答复。桌上的 Agent Desk 可以同时跟踪「问我的」和「我问的」。
+0.6 面向十几人的 Claude Code 团队。在小镇里点居民看他创建的 Agent，点身边的小伙伴直接打开项目名片。个人电脑上的 `desk` 插件负责创建、查找、委派和答复。桌上的 Agent Desk 可以同时跟踪「问我的」和「我问的」。
 
 ![小镇、居民和随机生成的项目角色，使用合成账号](docs/assets/town.png)
 
@@ -33,6 +33,8 @@
 /desk:find 演示范围
 /desk:delegate 请演示顾问核对周四能否演示批量导出，回复可公开的功能和限制。
 ```
+
+**让你的形象送信**。普通委派会带上你的个人形象。想让某个 Agent 出场时，在它所属的会话里输入 `/desk:delegate 让我的研究员松果送信，问产品小獭，周五能演示批量导出吗？`。核对预览里的送信者，再由本人确认。对方看到你的名字和松果的形象，答复仍回到这个会话。
 
 在创建角色的会话输入 `/desk:inbox`，选择「我来处理」或「婉拒」。确认处理后，用 `/desk:inbox <ID>` 查看问题，再通过 `/desk:reply` 准备答复。任务发出和答复发布前都要核对预览。接收方关闭 Claude Code 时任务会在时限内排队，Hub 不会主动启动其终端。
 
@@ -67,17 +69,17 @@ docker compose exec hub python -m hub.manage bootstrap
 
 服务端不运行 Claude，也不需要模型密钥。正常使用 Claude Code 时，输入及插件返回给当前 Claude 的数据仍按个人 Claude 环境处理。数据库与备份含已发送的内容，运营者应按团队敏感资料保管。
 
-![已编译的 LVGL 模拟器，非真机截图](docs/assets/desk-lvgl.png)
+![LVGL 模拟器中的两次委派，第一条展示小林设计的机器人，第二条由研究员松果送信](docs/assets/desk-visitors.png)
 
-[观看 15 秒带声音效与触控演示](docs/assets/agent-desk-questions.mp4) · [六个关键画面](docs/assets/desk-flow.png)
+[观看 18 秒送信动画、音效与触控演示](docs/assets/agent-desk-questions.mp4) · [六个关键画面](docs/assets/desk-flow.png)
 
-搭配本仓库的 [Agent Desk 硬件接入说明](docs/AGENT_DESK.md) 和 [硬件补丁](hardware/README.md) 使用。安装新版 Bridge 和支持 `TEAM_FEED=2 TEAM_DESC=1` 的固件，授权详情后打开「设置 → 问答」。已配对的设备可在网页「连接插件」里单独点「显示详情」。详情只列出对方，显示当时的 Agent 名片、问题标题与处理进度。长介绍可点开翻页。旧设备仍能按原有能力显示摘要或标题。没有硬件也能使用完整插件流程。
+搭配本仓库的 [Agent Desk 硬件接入说明](docs/AGENT_DESK.md) 和 [硬件补丁](hardware/README.md) 使用。安装新版 Bridge 和支持 `TEAM_FEED=2 TEAM_DESC=1 TEAM_PEER=1` 的固件，授权详情后打开「设置 → 问答」。已配对的设备可在网页「连接插件」里单独点「显示详情」。摘要也可以显示来访者和目标 Agent。详情再显示当时的公开职责、问题标题与处理进度。长介绍可点开翻页。旧设备仍能按原有能力显示摘要或标题。没有硬件也能使用完整插件流程。
 
 ## 继续开发
 
 - [CLAUDE.md](CLAUDE.md) 和 [云端交接](docs/HANDOFF.md) 记录源码位置、验证命令和未验证部分。
 - [会话路由](docs/SESSION_ROUTING.md) 与 [API](docs/API.md) 说明私有投递与兼容边界。
-- [项目 Agent 名片](docs/assets/agents.png) · [移动版](docs/assets/mobile.png) · [随机伙伴](docs/assets/companions.png) · [问答进度](docs/assets/agent-delivery.png) · [像素形象](docs/assets/workshop.png) · [手机形象屋](docs/assets/workshop-mobile.png) · [示例头像](docs/assets/robot.json)
+- [项目 Agent 名片](docs/assets/agents.png) · [移动版](docs/assets/mobile.png) · [随机伙伴](docs/assets/companions.png) · [来访者列表](docs/assets/mail-visitors.png) · [问答进度](docs/assets/agent-delivery.png) · [像素形象](docs/assets/workshop.png) · [手机形象屋](docs/assets/workshop-mobile.png) · [示例头像](docs/assets/robot.json)
 
 ```sh
 uv sync --locked --extra client

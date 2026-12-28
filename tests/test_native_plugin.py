@@ -142,6 +142,7 @@ def test_plugin_local_first(tmp_path, lab, people, monkeypatch):
     unsafe = sales.run("delegate", **{**params, "question": sales.sid})
     assert "error" in unsafe
     preview = sales.run("delegate", **params)
+    assert "我的个人形象" in str(preview)
     assert a.get("letters").json()["total"] == 0 and b.get("letters").json()["total"] == 0
     sent = sales.confirm(preview)["letter"]
     assert sent["state"] == "open"
@@ -180,6 +181,41 @@ def test_plugin_local_first(tmp_path, lab, people, monkeypatch):
     assert product.command("disconnect")["revoked"]
     assert not (product.home / "desk-link.json").exists()
     assert "error" in product.command("inbox")
+
+
+def test_named_courier_is_optional_and_bound_to_the_current_project(tmp_path, lab, people):
+    _, a, b = people
+    source, dest = Desk(tmp_path, "sales"), Desk(tmp_path, "research")
+    source.pair(lab, a)
+    dest.pair(lab, b)
+    target = dest.confirm(dest.run("create", **CARD))["role"]
+    actor = source.confirm(
+        source.run("create", **{**CARD, "name": "信使松果", "avatar": "35" * 128})
+    )["role"]
+    body = dict(
+        agent_id=target["agent_id"],
+        agent_version=target["version"],
+        topic="确认范围",
+        question="会话私有问题",
+        from_agent_id=actor["agent_id"],
+        from_agent_version=actor["version"],
+    )
+    assert "error" in source.run("delegate", **{**body, "from_agent_id": target["agent_id"]})
+    assert "error" in source.run("delegate", **{**body, "from_agent_version": 9})
+    original = source.sid
+    source.sid = str(uuid.uuid4())
+    assert "error" in source.run("delegate", **body)
+    source.sid = original
+    proposal = source.run("delegate", **body)
+    assert "我的 Agent · 信使松果" in str(proposal) and actor["avatar"] not in str(proposal)
+    assert not b.get("letters").json()["total"]
+    sent = source.confirm(proposal)["letter"]
+    assert "sender_avatar" not in sent
+    visible = b.get("letters/" + sent["id"]).raise_for_status().json()
+    assert visible["from_agent"] == actor["name"] and visible["sender_avatar"] == actor["avatar"]
+    assert visible["target_avatar"] == CARD["avatar"] and "question" not in visible
+    assert "sender_avatar" not in str(dest.command("inbox"))
+    assert dest.command("inbox")["items"][0]["id"] == sent["id"]
 
 
 def test_expired_preview_and_untrusted_event(tmp_path, lab, people):

@@ -1,3 +1,5 @@
+import { portraits, presets } from './sprites.js'
+import { portraitPixels } from './portraits.js'
 // Original pixel artwork. Coordinates snap to the logical pixel grid.
 const ix = Math.round,
   clamp = (x) => Math.min(1, Math.max(0, x))
@@ -65,7 +67,7 @@ export const palette = [
   '#b482d5',
   '#f893ac',
 ]
-export const presets = ['fox', 'raccoon', 'chick', 'snow', 'panda', 'mint']
+export { presets }
 export function pixelGrid(g, data, x, y, size = 1) {
   const step = size / 16
   ;[...data].forEach((c, i) => {
@@ -83,294 +85,41 @@ export function pixelGrid(g, data, x, y, size = 1) {
     }
   })
 }
-function drawCustom(g, x, y, data, t, options) {
-  const {
-    scale = 1,
-    move = false,
-    holding = false,
-    joy = false,
-    work = false,
-    flip = false,
-    head = false,
-  } = options
-  const foot = Math.floor(t / 200) % 2
-  g.save()
-  g.translate(ix(x), ix(y))
-  g.scale(flip ? -scale : scale, scale)
-  const bob = head
-    ? 0
-    : joy
-      ? -Math.abs(ix(Math.sin(t / 177) * 2))
-      : move || work
-        ? -foot
-        : Math.floor(t / 900) % 2
-  pixelGrid(g, data, -13, -26 + bob, 26)
-  if (holding) mail(g, 4, -6)
-  g.restore()
+
+const frames = new Map()
+function frame(id, blink, walk, joy) {
+  const key = [id, +blink, walk, +joy].join('/')
+  if (frames.has(key)) return frames.get(key)
+  const image = document.createElement('canvas')
+  image.width = image.height = 32
+  const g = image.getContext('2d')
+  const pixels = portraitPixels(id, blink, walk, joy)
+  if (pixels) {
+    pixels.forEach((c, i) => {
+      if (c) rect(g, i % 32, Math.floor(i / 32), 1, 1, '#' + c)
+    })
+  } else if (id.length === 256) pixelGrid(g, id, 0, 0, 32)
+  if (frames.size >= 256) frames.delete(frames.keys().next().value)
+  frames.set(key, image)
+  return image
 }
-const fur = [
-  {
-    mid: '#e96e30',
-    top: '#ffac54',
-    low: '#b4432b',
-    light: '#fff0c5',
-    edge: '#542738',
-    eye: '#3a2431',
-    cloth: '#e05931',
-    trim: '#f39a51',
-    cheek: '#ff9a75',
-  },
-  {
-    mid: '#968e82',
-    top: '#cac1a9',
-    low: '#564e59',
-    light: '#fff3d6',
-    edge: '#332a40',
-    eye: '#211d31',
-    cloth: '#2c9d8d',
-    trim: '#81e2c2',
-    cheek: '#f9ad87',
-  },
-  {
-    mid: '#f8b33f',
-    top: '#ffe37c',
-    low: '#d77133',
-    light: '#fff2bb',
-    edge: '#573137',
-    eye: '#302334',
-    cloth: '#6175b4',
-    trim: '#b3d5ed',
-    cheek: '#f98a61',
-  },
-]
-fur.push(
-  {
-    mid: '#f1e0ec',
-    top: '#fffbed',
-    low: '#c47e9b',
-    light: '#fffbf7',
-    edge: '#513051',
-    eye: '#402944',
-    cloth: '#b54c83',
-    trim: '#ff9ac1',
-    cheek: '#ffa5a0',
-  },
-  {
-    mid: '#ede5d5',
-    top: '#fff5e0',
-    low: '#373451',
-    light: '#fffaeb',
-    edge: '#31283e',
-    eye: '#171728',
-    cloth: '#6b66aa',
-    trim: '#b099fa',
-    cheek: '#f09276',
-  },
-  {
-    mid: '#60ba8a',
-    top: '#b0e686',
-    low: '#227578',
-    light: '#fbf8cb',
-    edge: '#34304a',
-    eye: '#2b2839',
-    cloth: '#af5344',
-    trim: '#f59945',
-    cheek: '#fa9476',
-  },
-)
-function pet(g, x, y, avatar, t, options = {}) {
-  let kind = typeof avatar === 'number' ? avatar : presets.indexOf(avatar)
-  if (kind < 0) {
-    drawCustom(g, x, y, avatar, t, options)
-    return
-  }
-  const variant = kind
-  kind %= 3
-  const {
-    scale = 1,
-    move = false,
-    holding = false,
-    joy = false,
-    work = false,
-    flip = false,
-    head = false,
-  } = options
-  const p = fur[variant],
-    k = p.edge,
-    blink = !joy && (Math.floor(t / 130) + kind * 9) % 33 === 0
-  const step = Math.floor(t / (move ? 130 : 220)),
-    foot = step % 2,
-    headY = head ? 1 : joy ? -Math.abs(ix(Math.sin(t / 177) * 2)) : move ? -foot : step % 9 < 4 ? -1 : 0
+function pet(g, x, y, id, t, options = {}) {
+  const { scale = 1, move = false, holding = false, joy = false, work = false, flip = false } = options
+  const foot = Math.floor(t / 200) % 2
+  const bob = joy ? -Math.abs(ix(Math.sin(t / 177) * 2)) : move || work ? -foot : Math.floor(t / 900) % 2
+  const avatar = typeof id === 'number' ? portraits[id].avatar : id
   g.save()
+  g.imageSmoothingEnabled = false
   g.translate(ix(x), ix(y))
   g.scale(flip ? -scale : scale, scale)
-  const b = (a, c, w, h, l) => rect(g, a, c, w, h, l)
-  if (!head) {
-    b(-8, -3 + foot * move, 6, 4, k)
-    b(2, -3 + (1 - foot) * move, 6, 4, k)
-    b(-7, -2 + foot * move, 4, 2, p.low)
-    b(3, -2 + (1 - foot) * move, 4, 2, p.low)
-  }
-  g.translate(0, headY)
-  b(-8, -11, 16, 9, k)
-  b(-7, -10, 14, 7, p.mid)
-  b(-4, -10, 8, 7, p.light)
-  b(-9, -11, 18, 3, k)
-  b(-8, -11, 16, 2, p.cloth)
-  b(-7, -10, 11, 1, p.trim)
-  b(4, -9, 3, 4, p.cloth)
-  b(5, -9, 1, 3, p.trim)
-  if (kind === 0) {
-    for (let j of [-1, 1]) {
-      for (let i = 0; i < 9; i++) {
-        const a = j === -1 ? -10 : -i + 10
-        b(a, -27 + i, i + 1, 1, k)
-        if (i > 1) b(a + 1, -27 + i, i - 1, 1, p.top)
-        if (i > 3) b(j === -1 ? a + 2 : a + 1, -27 + i, i - 3, 1, variant === 3 ? '#ef9ab4' : '#ba4836')
-      }
-    }
-    b(-8, -23, 17, 3, k)
-    b(-5, -24, 10, 1, k)
-    b(-4, -23, 8, 3, p.top)
-    b(-9, -21, 19, 11, k)
-    b(-11, -18, 23, 6, k)
-    b(-12, -17, 25, 3, k)
-    b(-8, -22, 17, 11, p.mid)
-    b(-10, -18, 21, 6, p.mid)
-    b(-11, -16, 23, 2, p.mid)
-    b(-5, -22, 11, 1, p.top)
-    b(-6, -21, 4, 1, p.top)
-    b(-8, -20, 2, 2, p.top)
-    b(7, -20, 2, 2, p.top)
-    b(-11, -16, 5, 2, p.light)
-    b(7, -16, 5, 2, p.light)
-    b(-9, -15, 19, 3, p.light)
-    b(-7, -12, 15, 2, k)
-    b(-7, -13, 15, 2, p.light)
-    b(-2, -16, 5, 3, p.light)
-    if (variant === 3) {
-      spark(g, 7, -21, '#c14676', 2)
-      b(7, -21, 1, 1, '#ffdc67')
-    } else {
-      b(-3, -20, 2, 2, '#ca4e2d')
-      b(2, -20, 2, 2, '#ca4e2d')
-      b(0, -22, 1, 3, '#ffcb78')
-    }
-  } else if (kind === 1) {
-    for (let j of [-10, 5]) {
-      b(j, -24, 6, 6, k)
-      b(j + 1, -25, 4, 7, k)
-      b(j + 1, -23, 4, 4, p.low)
-      b(j + 2, -23, 2, 3, '#edb39c')
-    }
-    b(-9, -22, 19, 12, k)
-    b(-11, -20, 23, 8, k)
-    b(-7, -24, 15, 3, k)
-    b(-8, -22, 17, 11, p.mid)
-    b(-10, -19, 21, 6, p.mid)
-    b(-6, -23, 13, 2, p.top)
-    b(-7, -21, 15, 1, p.top)
-    b(-9, -16, 19, 4, p.light)
-    b(-7, -13, 15, 2, p.light)
-    b(-2, -20, 5, 6, p.light)
-    for (let j of [-9, 2]) {
-      b(j, -19, 8, 4, p.low)
-      b(j + 1, -20, 6, 6, p.low)
-      b(j + 1, -19, 6, 4, '#474051')
-    }
-    for (let i = 0; i < 3; i++) {
-      b(-8 + i, -23 - i, 2, 2, k)
-      b(7 - i, -23 - i, 2, 2, k)
-    }
-    b(-5, -26, 11, 2, k)
-    b(-4, -26, 9, 1, p.trim)
-    for (let j of [-12, 10]) {
-      b(j, -20, 3, 7, k)
-      b(j, -19, 3, 5, p.cloth)
-      b(j + 1, -19, 1, 3, p.trim)
-    }
-    b(5, -12, 6, 1, k)
-    b(4, -13, 3, 2, p.cloth)
-  } else {
-    if (variant === 5) {
-      b(-1, -26, 2, 5, k)
-      b(0, -27, 6, 3, k)
-      b(1, -27, 4, 2, p.top)
-      b(-5, -26, 5, 3, k)
-      b(-4, -26, 3, 2, p.mid)
-    } else {
-      b(-4, -26, 4, 5, k)
-      b(-3, -25, 2, 4, p.top)
-      b(0, -25, 5, 4, k)
-      b(1, -24, 3, 4, p.top)
-    }
-    b(-6, -23, 13, 13, k)
-    b(-9, -21, 19, 10, k)
-    b(-11, -18, 23, 5, k)
-    b(-8, -21, 17, 9, p.mid)
-    b(-10, -18, 21, 5, p.mid)
-    b(-5, -22, 11, 3, p.top)
-    b(-7, -14, 15, 3, p.light)
-    b(-11, -20, 23, 2, p.low)
-    for (const j of [-9, 1]) {
-      b(j, -20, 9, 6, k)
-      b(j + 1, -21, 7, 8, k)
-      b(j + 1, -19, 7, 4, p.light)
-      b(j + 2, -20, 5, 6, p.light)
-      b(j + 2, -20, 3, 1, '#fff')
-    }
-    b(-1, -18, 3, 1, k)
-  }
-  for (const eye of [-5, 5]) {
-    const ex = eye,
-      ey = kind === 2 ? -18 : -18
-    if (joy) {
-      b(ex - 1, ey, 3, 1, p.eye)
-      b(ex - 2, ey + 1, 1, 1, p.eye)
-      b(ex + 2, ey + 1, 1, 1, p.eye)
-    } else if (blink) b(ex - 1, ey + 1, 3, 1, p.eye)
-    else {
-      b(ex - 1, ey, 3, 3, p.eye)
-      b(ex - 1, ey, 1, 1, '#fff5d4')
-    }
-    b(ex + (eye < 0 ? -3 : 1), -14, 3, 1, p.cheek)
-  }
-  if (variant === 5) {
-    b(-3, -15, 7, 1, k)
-    b(-2, -14, 5, 1, p.low)
-  } else if (kind === 2) {
-    b(-2, -15, 5, 2, '#b94a25')
-    b(-1, -14, 3, 2, p.low)
-  } else {
-    b(-1, -15, 3, 2, k)
-    b(0, -13, 1, 1, k)
-    b(-2, -12, 2, 1, k)
-    b(1, -12, 2, 1, k)
-  }
-  for (let side of [-1, 1]) {
-    const ax = side === -1 ? -10 : 7,
-      ay = joy
-        ? -13 - (step % 2)
-        : work
-          ? -7 - (side > 0 ? foot : 1 - foot)
-          : move
-            ? -10 + (side > 0 ? 2 * foot : 2 - 2 * foot)
-            : -9
-    b(ax, ay, 4, 6, k)
-    b(ax + 1, ay + 1, 2, 4, p.mid)
-    b(ax + 1, ay + 3, 2, 2, p.light)
-  }
-  if (holding) mail(g, 4, -6, p.cloth)
+  g.drawImage(frame(avatar, t % 3890 < 145, move ? foot : -1, joy), -16, -32 + bob)
+  if (holding) mail(g, 4, -6)
   g.restore()
 }
 export function face(canvas, id, t) {
   const g = canvas.getContext('2d')
   g.clearRect(0, 0, 32, 32)
-  if (id.length === 256) {
-    pixelGrid(g, id, 0, 0, 32)
-    return
-  }
-  pet(g, 16, 29, id, t, { head: false })
+  g.drawImage(frame(id, t % 3890 < 145, -1, false), 0, 0)
 }
 function plant(g, x, y, n = 1, col = '#43526a', leaf = '#709984') {
   rect(g, x - 1, y - 5 * n, 2, 5 * n, col)

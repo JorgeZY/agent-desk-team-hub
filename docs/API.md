@@ -1,4 +1,4 @@
-# Team Hub 0.4 的 HTTP 与数据边界
+# TeamHub 0.5 的 HTTP 与数据边界
 
 API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使用 `GET /healthz`。Hub 是单 worker 的 FastAPI 服务。一个团队使用一个本地 SQLite WAL 卷。API 负责账号、路由、投递与版本一致性，不调用模型、不访问个人文件和串口。WebSocket 只是刷新通知。
 
@@ -8,7 +8,7 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 | --- | --- | --- |
 | 网页 | `desk_session` Cookie，7 天、HttpOnly、SameSite=Strict，固定 HTTPS 源加 Secure | 账号、成员、邀请、设备授权。只能看本人参加的插件任务的主题和进度。旧信件沿用旧流程 |
 | Claude Code 插件 | `Authorization: Bearer plug_…`，90 天，项目请求另带 `X-Desk-Session` | 浏览目录、管理当前会话角色、查收信封、按路由投递已确认的操作 |
-| 小屏 Bridge | `Authorization: Bearer screen_…`，独立 90 天授权，关联同一份插件连接 | 仅 `GET /desk`。只能查看本人的待办及另行授权的标题。无法查看问题正文、答复、完整名片或做决定 |
+| 小屏 Bridge | `Authorization: Bearer screen_…`，独立 90 天授权，关联同一份插件连接 | 仅 `GET /desk`。只能查看本人的待办和另行授权的标题、进度、对方姓名、角色与公开介绍。无法查看问题正文、答复、完整名片或做决定 |
 | 兼容客户端 | `Authorization: Bearer desk_…`，部分旧操作另带会话凭证 | 仅旧协作流程。不能作为插件或小屏使用 |
 
 会话凭证为 64 个小写十六进制字符，派生规则见[会话路由](SESSION_ROUTING.md)。有 Authorization 时不回退到网页 Cookie。写请求要求 `X-Desk: 1`，有正文时使用 `application/json`，上限 32768 字节。网页同源，WebSocket 使用 Origin 与浏览器 Cookie。禁止把凭据放在 URL、日志、模型参数或 Hook 输出中。
@@ -29,6 +29,8 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 | `GET /invites`、`POST /invites`、`DELETE /invites/{id}` | 管理员创建 `{"count":14}`。一次 1–20 份，同时最多 50 份待用邀请，有效期 7 天 |
 | `POST /members/{id}/disable` | 管理员停用普通成员，撤销会话和令牌，取消尚未寄出、待确认或已确认处理的信件 |
 
+`GET /assets/companions.js` 提供与插件市场包 `plugins/desk/lib/companions.mjs` 一致的公开像素模板，不含团队数据。
+
 资料示例为 `{"name":"小林","avatar":"raccoon"}`。登录名 2–32 位，字母或数字开头，可含 `_.-`，不区分大小写。显示名最多 20 字。浏览器和原生插件看到的成员公开字段只含 `id,name,avatar,active,version`。旧账号中的个人标签留给兼容客户端。项目、职责和专长归 Agent。参见[像素规范](AVATAR.md)。
 
 ## 配对、凭据与硬件
@@ -37,14 +39,14 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 | --- | --- |
 | `GET /plugin/marketplace.zip` | 仅已登录浏览器，返回由 [文件白名单](../hub/marketplace.py) 生成的个人插件市场包，内容相同且不含账号、密钥、服务端源码和数据库 |
 | `POST /pair/start` | 无需登录，返回 `{code,claim,expires}`。8 位码交本人，随机 claim 留在插件，5 分钟有效。Hub 只存两者摘要 |
-| `POST /pair/approve` | 登录网页用 `{"code":"ABCD2345","with_desk":true,"with_topics":true}` 确认。两项授权默认关闭，显示标题要求先连接设备。只能认领一次，领取前注销浏览器会撤销待配对记录 |
+| `POST /pair/approve` | 登录网页用 `{"code":"ABCD2345","with_desk":true,"with_topics":true}` 确认。两项授权默认关闭，显示问题详情要求先连接设备。只能认领一次，领取前注销浏览器会撤销待配对记录 |
 | `POST /pair/claim` | 插件提交 `{"claim":"…"}`，未确认返回 `{"pending":true}`。确认后一次性返回 `token,member,connection`，勾选才含 `screen` |
 | `DELETE /plugin/connection` | 由本机带路由插件凭据撤销自身。网页也可在 `DELETE /tokens/{id}` 断开。撤销父连接同时撤销小屏，可单独撤销小屏 |
 | `PUT /tokens/{id}/topics` | 仅本人网页可对自己的只读设备凭据提交 `{"enabled":true}` 或 `{"enabled":false}`。撤销凭据会级联移除授权 |
 | `GET /desk` | 基础摘要 `{"team":{"v":1,"owner":{…},"pending":3,"slots":[…]}}`。旧设备和兼容网页最多 2048 字节、三项待办。只读凭据读取时更新 `seen` |
 | `PUT /plugin/avatar` | 本人插件确认后提交 `avatar,version`，只修改自己的头像并递增资料版本，返回 `name,avatar,version`。不会修改 Agent |
 
-已单独授权的 `screen_` 凭据发送 `X-Desk-Feed: 2` 才获得 `team.feed`。整个响应不超过 12288 字节。`in` 和 `out` 各取最近变更的 6 条已发问题，保留终态，排除草稿。行字段为 `key,peer,agent,avatar,topic,stage`。`peer` 对收到的问题是提问人，对发出的问题是接收人。`agent` 保留提问当时的角色名。`stage` 为 `open,accepted,working,replied,done,declined,cancelled,expired` 之一，`working` 由 `accepted` 加 `picked_at` 推导。`stream,notice,key` 为只用于显示和去重的标记，不可用于查询信件。字段验证、降级和通知逻辑见[硬件协议](AGENT_DESK.md)。
+已单独授权的 `screen_` 凭据发送 `X-Desk-Feed: 2` 才获得 `team.feed`。默认整个响应不超过 12288 字节。`in` 和 `out` 各取最近变更的 6 条已发问题，保留终态，排除草稿。行字段为 `key,peer,agent,avatar,topic,stage`。`peer` 对收到的问题是提问人，对发出的问题是接收人。`agent` 保留提问当时的角色名。同时带 `X-Desk-Details: 1` 时，每行可带 `mission`，取自提问时的公开职责，最多 240 字，此时整个响应不超过 24576 字节。缺少介绍时省略。两个请求头都不授予权限。`stage` 为 `open,accepted,working,replied,done,declined,cancelled,expired` 之一，`working` 由 `accepted` 加 `picked_at` 推导。`stream,notice,key` 为只用于显示和去重的标记，不可用于查询信件。字段验证、降级和通知逻辑见[硬件协议](AGENT_DESK.md)。
 
 `GET /api/v1/personal` 属于个人电脑上的 **Bridge**，与 Hub 分开监听。详见[硬件接入](AGENT_DESK.md)。
 
@@ -75,7 +77,7 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 
 `topic` 最多 60 字，`question` 最多 2000 字，`ttl` 1–168 小时，默认 24。确认处理不延长到期时间。已发布答复最长 4000 字，来源 300 字，发布后不随原委派过期。
 
-`GET /letters` 与 `GET /letters/{id}` 兼容网页进度和历史信件。新任务的网页详情只返回摘要，已完成的任务另保留 `replied_at` 以同时显示答复与完成时间，无法通过旧的草稿、回复、动作端点操作。参与者的合规插件凭据才可按状态读详情，非参与者即使是管理员也不可见。SQLite 仍保存已发送的正文和答复，具备主机或备份读取权限的运维人员能读到原文。此设计没有端到端加密。
+`GET /letters` 与 `GET /letters/{id}` 兼容网页进度和历史信件。新任务的网页详情只返回摘要与当时的公开角色介绍 `mission`，已完成的任务另保留 `replied_at` 以同时显示答复与完成时间，无法通过旧的草稿、回复、动作端点操作。参与者的合规插件凭据才可按状态读详情，非参与者即使是管理员也不可见。SQLite 仍保存已发送的正文和答复，具备主机或备份读取权限的运维人员能读到原文。此设计没有端到端加密。
 
 旧接口 `POST /letters`、`PUT /letters/{id}`、`PUT /letters/{id}/reply` 和 `POST /letters/{id}/actions` 保留给兼容客户端和旧信件。旧资料见 [0.2 契约](https://github.com/JorgeZY/agent-desk-team-hub/blob/acd1d73216b073af4141edd2433feff0a8173441/docs/API.md)。
 

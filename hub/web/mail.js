@@ -59,9 +59,7 @@ let offset = 0,
 const pageLength = 25
 function row(l) {
   const p = other(l)
-  const route = mine(l)
-    ? '我 → ' + (l.agent_name ? l.agent_name + ' · ' + p.name : p.name)
-    : p.name + ' → ' + (l.agent_name || '我')
+  const route = (mine(l) ? '发给 ' : '来自 ') + [p.name, l.agent_name].filter(Boolean).join(' · ')
   return `<button type="button" data-action="letter" data-id="${l.id}" class="mail-row">
  ${avatar(findAgent(l.agent_id)?.avatar || p.avatar, 46)}
  <span class="mail-subject"><strong>${e(l.topic)}</strong><small>${e(route)} · ${age(Math.max(l.updated, l.picked_at || 0))}</small></span>
@@ -199,8 +197,8 @@ function progress(l) {
   show(
     '问题进度',
     `<div class="screen sample-room">${studio(card?.avatar || peer.avatar, 'letter')}
-   <div><span class="eyebrow">${sender ? '给' : '来自'} ${e(peer.name)}</span><h3>${e(l.agent_name)}</h3>
-   <p>${e(l.project || '项目 Agent')}</p></div></div>
+   <div><span class="eyebrow">${sender ? '发给' : '来自'} ${e(peer.name)}${l.project ? ' · ' + e(l.project) : ''}</span><h3>${e(l.agent_name)}</h3>
+   ${l.mission ? `<p>${e(l.mission)}</p>` : ''}</div></div>
    <div class="between"><h3>${e(l.topic)}</h3>${tag(l)}</div>
    <div class="timeline">${[
      ['已发出', l.sent],

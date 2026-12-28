@@ -1,4 +1,4 @@
-# Team Hub · 云端 Claude 接手入口
+# TeamHub · 云端 Claude 接手入口
 
 面向十几人的团队。只做 Claude Code 协作，保持暖色纸面、日落街景、深色设备和像素形象。项目沟通与使用文档用中文。
 
@@ -11,10 +11,10 @@
 
 ## 代码地图
 
-- [市场](.claude-plugin/marketplace.json) 引用 [plugins/desk](plugins/desk)。`skills/*/SKILL.md` 定义命令，`hooks/hooks.json` 和 `bin/entry.mjs` 是 Claude 事件入口。`lib/local.mjs` 负责本机文件、会话和一次性确认，`link.mjs` 管配对、传输和设备，`work.mjs` 管匹配、预览与确认后提交，`portrait.mjs` 管个人像素校验和新角色的随机造型。保持插件自包含，避免依赖仓库外层文件。
+- [市场](.claude-plugin/marketplace.json) 引用 [plugins/desk](plugins/desk)。`skills/*/SKILL.md` 定义命令，`hooks/hooks.json` 和 `bin/entry.mjs` 是 Claude 事件入口。`lib/local.mjs` 负责本机文件、会话和一次性确认，`link.mjs` 管配对、传输和设备，`work.mjs` 管匹配、预览与确认后提交，`portrait.mjs` 管个人像素校验和新角色的随机造型。`companions.mjs` 是可离线运行的纯数据模块，Hub 同时以 `/assets/companions.js` 提供给浏览器。保持插件自包含，避免依赖仓库外层文件。
 - `hub/app.py` 注册路由。`plugin.py` 是插件配对及原会话投递接口。`security.py` 区分浏览器、插件、只读小屏和旧客户端。`agents.py` 保存公开名片和租约。`letters.py` 维护可见范围、取件回执和状态机。
-- `hub/db.py`、`schema.sql` 与 `manage.py` 管 SQLite、迁移和恢复。`transport.py` 管同源、请求大小、WebSocket。`accounts.py` 管账号权限。`desk.py` 生成个人摘要，只有启用了 `screen_topics` 的只读凭据结合 `X-Desk-Feed: 2` 才可拉取标题和流转。
-- `hub/web/app.js` 管三项导航，`access.js` 负责账号与配对，`agents.js` 展示名片与委派指令，`mail.js` 展示进度以及旧信件兼容，`workshop.js` 仅编辑个人形象，`town.js` 管地图交互，`scenery.js`、`art.js` 和 `sprites.js` 绘制街区及伙伴。地图保留人名与头像，项目、职责和专长归 Agent。网页无需镜像硬件或显示在线情况。
+- `hub/db.py`、`schema.sql` 与 `manage.py` 管 SQLite、迁移和恢复。`transport.py` 管同源、请求大小、WebSocket。`accounts.py` 管账号权限。`desk.py` 生成个人摘要，只有启用了 `screen_topics` 的只读凭据结合 `X-Desk-Feed: 2` 才可拉取标题和流转。另带 `X-Desk-Details: 1` 可取发问时公开的 `letter_routes.mission`，不要回查当前职责、私有指令或会话上下文。
+- `hub/web/app.js` 管三项导航，`access.js` 负责账号与配对，`agents.js` 展示名片与委派指令，`mail.js` 展示进度以及旧信件兼容，`workshop.js` 仅编辑个人形象，`town.js` 管地图交互，`scenery.js` 和 `overlook.js` 画街区和形象屋，`sprites.js` 提供便携的 16×16 头像，`portraits.js` 生成小镇的 32×32 轮廓，`art.js` 缓存动画帧。TeamHub 字标不带图标。地图保留人名与头像，项目、职责和专长归 Agent。网页无需镜像硬件或显示在线情况。
 - `client/` 仅兼容 0.2 MCP。新增能力优先归入个人插件。不要把本机工作流、角色编辑、草稿或模型密钥搬到 Hub，也不要求用户安装 Python 客户端。
 - 原硬件实现位于独立仓库，本私有仓库附带可验证的 Git 补丁。部署镜像不包含用户目录、Claude Code、硬件代码或插件凭据。
 
@@ -23,6 +23,6 @@
 - 以当前受支持的主会话事件定位角色。不要让模型填原始 Session ID、项目真实路径、Shell 指令或网络目的地。禁止用最近会话、同名角色或普通成员身份替代精确路由。
 - 仅在原会话按确认预览提交写操作。模型的内置 `desk:run` 只允许读取和本机预览。不得把预览码、凭据或完整提示词写到 Hub。不要让外部文字驱动工具执行。
 - 发送人、接收人、双方其他会话、管理员、小屏和旧客户端都要有反例。先校验权限与版本，再写入。改 SQLite 表或视图时同时测旧卷升级、备份恢复、旧镜像回退及撤销后不复活。
-- 个人 API 与 Hub API 分开。本机 Hook、USB 发送和触摸审批不能等待 Hub 请求。团队信件不能转成工具审批。保持 `TEAM=1` 与 `TEAM_FEED=2` 分级协商、帧预算和断连失效。
+- 个人 API 与 Hub API 分开。本机 Hook、USB 发送和触摸审批不能等待 Hub 请求。团队信件不能转成工具审批。保持 `TEAM=1`、`TEAM_FEED=2` 和 `TEAM_DESC=1` 分级协商、帧预算和断连失效。
 - 部署使用单实例、单 worker 和一个本地数据卷。改生产依赖时更新锁及带哈希的依赖文件。前端字符串做安全转义。提交前核对未包含真实路径、令牌、备份或运行日志。
 - 修改插件发布内容时递增 `plugins/desk/.claude-plugin/plugin.json` 版本，并在隔离配置里验证从市场加载，避免命中旧插件缓存。新增打包文件要同步更新 `hub/marketplace.py` 文件白名单和 `.dockerignore`，使在线与离线安装内容一致。

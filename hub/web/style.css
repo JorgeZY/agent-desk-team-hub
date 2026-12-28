@@ -163,14 +163,17 @@ code,
 }
 .skip {
   position: fixed;
-  top: -100px;
+  top: 10px;
+  clip-path: inset(100%);
+  pointer-events: none;
   left: 16px;
   padding: 8px;
   background: white;
   z-index: 10;
 }
 .skip:focus {
-  top: 10px;
+  clip-path: none;
+  pointer-events: auto;
 }
 .loading {
   margin: 80px 0;
@@ -220,10 +223,10 @@ code,
   position: relative;
 }
 .brand {
-  gap: 9px;
   flex-shrink: 0;
 }
 .brand b {
+  font-weight: 850;
   font-size: 22px;
   letter-spacing: -0.9px;
   line-height: 1.15;
@@ -547,19 +550,47 @@ aside {
 .portrait.mint {
   background: #d9ede2;
 }
+.portrait.sun,
 .portrait.chick {
   background: #f6ebc3;
 }
+.portrait.iris,
 .portrait.panda {
   background: #e3def0;
 }
+.portrait.peach,
 .portrait.snow {
   background: #f9dcd5;
 }
-.portrait.custom {
+.portrait.sky {
   background: #dce7ec;
 }
 
+.portrait canvas {
+  max-width: 100%;
+  height: auto !important;
+}
+.role-gallery {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 18px;
+}
+.role-gallery .portrait {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+@media (max-width: 560px) {
+  .role-gallery {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .role-gallery .portrait {
+    height: 55px;
+    aspect-ratio: auto;
+  }
+}
 .intro strong,
 .intro small,
 .mail-subject strong,
@@ -1425,10 +1456,6 @@ details summary {
   .brand b {
     font-size: 19px;
   }
-  .brand canvas {
-    max-width: 34px;
-    max-height: 34px;
-  }
 
   .header .tools {
     gap: 4px;
@@ -1704,7 +1731,7 @@ details summary {
   color: var(--town-plum);
 }
 .playing-town .brand b {
-  font-size: 21px;
+  font-size: 23px;
 }
 .playing-town .nav {
   background: #efe9dc;
@@ -2005,7 +2032,7 @@ details summary {
 }
 .nameplate {
   position: absolute;
-  bottom: 99%;
+  bottom: calc(100% + 7px);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2130,7 +2157,7 @@ details summary {
 }
 .identity {
   display: grid;
-  grid-template-columns: minmax(300px, 0.83fr) minmax(0, 1.2fr);
+  grid-template-columns: minmax(0, 1.16fr) minmax(330px, 0.94fr);
   gap: 24px;
   align-items: start;
 }
@@ -2154,17 +2181,47 @@ details summary {
   gap: 7px;
 }
 .presets-grid button {
-  padding: 7px 3px;
+  padding: 9px 2px 6px;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+  font-size: 12px;
+  font-weight: 500;
+  color: #694e3e;
+  white-space: nowrap;
   border-radius: 10px;
-  background: #f5efe2;
+  background: #f6efdf;
   border: 2px solid transparent;
+}
+.presets-grid button:nth-child(6n + 2),
+.presets-grid button:nth-child(6n + 5) {
+  background: #e9efed;
+}
+.presets-grid button:nth-child(6n + 3) {
+  background: #f9e9df;
+}
+.presets-grid button:nth-child(6n + 6) {
+  background: #f0eaf6;
+}
+.presets-grid button:hover {
+  border-color: #d3b592;
 }
 .presets-grid button[aria-pressed='true'] {
   border-color: #c05231;
   background: #ffedcf;
+  color: #a23e21;
+  font-weight: 700;
 }
-.presets-grid button:hover {
-  background: #f5dfb8;
+.presets-grid button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  width: 14px;
+  height: 14px;
+  background: #c05231;
+  clip-path: polygon(100% 0, 100% 100%, 0 0);
+  border-radius: 0 9px;
 }
 .presets-grid canvas {
   max-width: 100%;
@@ -2178,65 +2235,117 @@ details summary {
   justify-content: space-between;
   gap: 12px;
 }
+.save-person {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.save-person label {
+  flex: 1;
+  min-width: 130px;
+}
+.save-person small {
+  line-height: 44px;
+  font-size: 12px;
+  color: var(--orange);
+}
+.save-person small:empty {
+  display: none;
+}
 .portrait-view {
   isolation: isolate;
   position: relative;
-  height: 216px;
+  height: clamp(188px, 18vw, 224px);
   overflow: hidden;
   border-radius: 12px;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 14px;
-  background:
-    radial-gradient(circle at 76% 29%, #fff3bd 0 24px, transparent 25px),
-    linear-gradient(#e39581, #ffdb96 63%, #db876b 63% 72%, #a05e62 72% 76%, #5c3951 76%);
+  background: #f5c3a3;
 }
-.portrait-view:before,
-.portrait-view:after {
-  content: '';
+#portrait-scene {
   position: absolute;
-  inset: auto 0 28% 0;
-  height: 30%;
-  z-index: -1;
-  background: repeating-linear-gradient(90deg, #965168 0 6%, #b06568 6% 11%, #d37469 11% 16%);
-  clip-path: polygon(
-    0 23%,
-    7% 23%,
-    7% 0,
-    12% 0,
-    12% 48%,
-    20% 48%,
-    20% 37%,
-    26% 37%,
-    26% 70%,
-    40% 70%,
-    40% 56%,
-    70% 56%,
-    70% 36%,
-    80% 36%,
-    80% 53%,
-    90% 53%,
-    90% 7%,
-    94% 7%,
-    94% 21%,
-    100% 21%,
-    100% 100%,
-    0 100%
-  );
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  z-index: -2;
+  image-rendering: pixelated;
 }
-.portrait-view:after {
-  bottom: 22%;
-  height: 23%;
-  background: #723c54;
-  transform: scaleX(-1);
+#my-sprite {
+  position: absolute;
+  inset: auto 0 24%;
+  display: flex;
+  height: 59%;
+  justify-content: center;
+}
+#my-sprite canvas {
+  height: 100% !important;
+  width: auto !important;
 }
 .portrait-view strong {
-  max-width: 260px;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 5%;
+  max-width: 85%;
+  padding: 2px 13px;
+  border-radius: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 14px;
   color: #ffedc3;
+  background: #442538db;
+}
+.pocket-sample {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #39303f;
+  color: #fff2d7;
+}
+.pocket-sample canvas {
+  width: 72px;
+  height: 72px;
+  padding: 4px;
+  background: #504255;
+  border-radius: 8px;
+  image-rendering: pixelated;
+}
+.pocket-sample span {
+  display: block;
+  font: 13px var(--mono);
+  margin-top: 4px;
+  color: #d6c6d4;
+}
+.pocket-sample .btn {
+  margin-left: auto;
+  color: #fff6dc;
+  background: #534354;
+  border-color: #826276;
+}
+.pocket-sample .btn:hover {
+  background: #685365;
+}
+.suggestions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.suggestions button {
+  border-radius: 16px;
+  background: #f2ece1;
+  padding: 6px 11px;
+  font-weight: 500;
+  font-size: 12px;
+  color: #685647;
+}
+.suggestions button:hover,
+.suggestions button[aria-pressed='true'] {
+  background: #f9dfc6;
+  color: #903a19;
+}
+.create-portrait .command-sample .small {
+  margin-top: 10px;
 }
 .create-portrait h2,
 .create-portrait .tools {
@@ -2380,15 +2489,40 @@ details summary {
     gap: 12px;
   }
   .identity .portrait-view {
-    height: 131px;
-    gap: 5px;
+    height: clamp(142px, 39vw, 190px);
   }
-  .identity #my-sprite canvas {
-    width: 75px !important;
-    height: 75px !important;
+  .portrait-view strong {
+    font-size: 12px;
+    bottom: 3%;
   }
   .identity .self-card .presets-grid button {
-    padding: 4px 3px;
+    padding: 6px 2px 5px;
+    gap: 4px;
+    font-size: 11px;
+  }
+  .identity .pocket-sample {
+    gap: 10px;
+    padding: 10px;
+  }
+  .pocket-sample canvas {
+    width: 56px;
+    height: 56px;
+  }
+  .pocket-sample span {
+    font-size: 12px;
+  }
+  .identity .save-person {
+    gap: 8px;
+    position: relative;
+  }
+  .save-person small {
+    position: absolute;
+    right: 0;
+    top: 0;
+    line-height: 1.4;
+  }
+  .save-person label {
+    min-width: 0;
   }
   .identity .code-row {
     flex-wrap: nowrap;
@@ -2460,5 +2594,32 @@ details summary {
   }
   .map-control button svg {
     width: 16px;
+  }
+}
+
+@media (max-width: 365px) {
+  .identity .pocket-sample {
+    gap: 8px;
+    padding: 8px;
+  }
+  .pocket-sample .btn {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  .pocket-sample .btn svg {
+    display: none;
+  }
+  .pocket-sample strong,
+  .pocket-sample span {
+    white-space: nowrap;
+  }
+  .pocket-sample strong {
+    font-size: 14px;
+  }
+  .pocket-sample span {
+    font-size: 11px;
+  }
+  .save-person .btn {
+    padding-inline: 10px;
   }
 }

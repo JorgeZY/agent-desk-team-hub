@@ -32,7 +32,12 @@ def desk_preview(request: Request):
             user = authenticate(db, auth[7:], "agent", screen=True)
             request.app.state.limiter.check("screen", user.credential, 24)
             db.execute("UPDATE connections SET seen=? WHERE credential=?", (now(), user.credential))
-            return desk.preview(db, user, feed=request.headers.get("x-desk-feed") == "2")
+            return desk.preview(
+                db,
+                user,
+                feed=request.headers.get("x-desk-feed") == "2",
+                details=request.headers.get("x-desk-details") == "1",
+            )
     with request.app.state.store.connect() as db:
         return desk.preview(db, identify(request, db))
 
@@ -144,8 +149,8 @@ async def lifespan(app):
 
 def create_app(folder=None, origin=None):
     app = FastAPI(
-        title="Agent Desk Team Hub",
-        version="0.4.0",
+        title="TeamHub",
+        version="0.5.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -176,6 +181,13 @@ def create_app(folder=None, origin=None):
     @app.get("/", include_in_schema=False)
     def index():
         return FileResponse(WEB / "index.html")
+
+    @app.get("/assets/companions.js", include_in_schema=False)
+    def companion_catalogue():
+        # Only the public pixel catalogue is shared between the browser and the plugin.
+        return FileResponse(
+            WEB.parents[1] / "plugins/desk/lib/companions.mjs", media_type="text/javascript"
+        )
 
     app.mount("/assets", StaticFiles(directory=WEB), name="assets")
     return app

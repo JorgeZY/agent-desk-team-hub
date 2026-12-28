@@ -133,6 +133,9 @@ def detail(db, user: Principal, row):
         row = lookup(db, user, row["id"])
     if row["by_plugin"] and user.kind == "browser":
         record = summary(row)
+        # Only the two participants see the original public role description.
+        # Never resolve this against the current card or return private content.
+        record["mission"] = row["mission"]
         if row["state"] == "done":
             reply = db.execute(
                 "SELECT at FROM history WHERE letter=? AND action='release'", (row["id"],)

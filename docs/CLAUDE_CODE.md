@@ -20,6 +20,18 @@
 
 从登录后的团队 HTTPS 站点或本机回环地址打开「连接插件 → 安装插件和获取配对码 → 没有仓库权限？」，下载 `agent-desk-marketplace.zip`。管理员也可以从可信渠道分发同一压缩包。解压到固定目录，确认目录中有 `.claude-plugin/marketplace.json` 和 `plugins/desk/`。第一条命令改为 `/plugin marketplace add <解压目录的绝对路径>`，其余步骤完全一致。升级时将新版市场包解压到同一目录，再更新插件。市场包只含插件代码与清单，没有任何配对信息。
 
+## 从 0.4 升级
+
+使用 Git 市场的成员在终端中依次执行以下命令。离线安装的成员先用新版压缩包更新原市场目录。升级前保存正在进行的工作，重启 Claude Code 后在原项目恢复会话。只升级插件无需重新配对。
+
+```sh
+claude plugin marketplace update agent-desk
+claude plugin update desk@agent-desk
+claude plugin list
+```
+
+列表应显示 `desk@agent-desk` 版本 `0.5.0`。不更新插件也能在网页看到新版个人形象。8 种随机伙伴和 `/desk:device` 的 `agent_descriptions` 检测由新版插件提供，屏上职责还需要[新版 Bridge 和设备固件](AGENT_DESK.md)。
+
 ## 每台电脑首次配对
 
 1. 在浏览器登录小镇。确认电脑上的 Claude Code 和浏览器使用同一部署。下例用于 Hub 所在电脑，其他成员使用团队 HTTPS 根地址。
@@ -29,14 +41,14 @@
    ```
 
 2. 在网页点「小镇设置 → 连接插件」，输入 Claude Code 显示的 8 位码，5 分钟有效。浏览器可在手机上。**只批准自己刚在自己电脑上发起的配对**。对方电脑会因此获得你的成员身份。
-3. 有硬件时勾选「连接我的 Agent Desk」。愿意在桌面显示收发双方、目标 Agent、问题标题和进度时再勾选「显示提问记录和标题」。已配对小屏可在同页单独切换「显示标题」和「隐藏标题」。回到原电脑再次输入 `/desk:connect`，无需参数。插件取回个人权限，把单独的只读凭据交给本机 Bridge。无法从配对码直接获取令牌。
+3. 有硬件时勾选「连接我的 Agent Desk」。愿意在桌面显示对方姓名、目标 Agent 名字与公开介绍、问题标题和进度时再勾选「显示问题标题和 Agent 介绍」。已配对小屏可在同页单独切换「显示详情」和「隐藏详情」。回到原电脑再次输入 `/desk:connect`，无需参数。插件取回个人权限，把单独的只读凭据交给本机 Bridge。无法从配对码直接获取令牌。
 4. 执行 `/desk:agent` 看自己的角色，执行 `/desk:device` 看设备状态。没有硬件也可以处理问题。取消配对或换账号时，输入 `/desk:disconnect`。离线撤销失败时，在网页检查并单独断开旧连接。改密也会撤销授权。
 
 <img src="assets/pairing.png" alt="手机上的配对选项和小屏开关" width="320">
 
 ## 个人形象与项目角色
 
-个人资料只有显示名和形象。在当前会话输入 `/desk:avatar 背着相机、戴蓝色围巾的橘猫`，查看终端近似预览后按提示亲自确认。也可以从「小镇设置 → 个人形象」复制[头像规范](AVATAR.md)交给自己的 AI，导入 JSON 后核对颜色。一个人的多个 Agent 独立随机生成造型，编辑职责或个人头像不会改变既有伙伴。
+个人资料只有显示名和形象。在当前会话输入 `/desk:avatar 背着相机、戴蓝色围巾的橘猫`，查看终端近似预览后按提示亲自确认。也可以从「小镇设置 → 个人形象」复制[头像规范](AVATAR.md)交给自己的 AI，导入 JSON 后核对颜色。0.5 插件为新 Agent 优先挑选尚未用过的造型，编辑职责或个人头像不会改变既有伙伴。
 
 ## 使用项目角色
 
@@ -65,7 +77,7 @@
 - 0.2 角色沿用同一个 `~/.agent-desk/routing/device.key`、真实项目目录、会话和 Hub 根地址。先安装插件并配对，在原会话输入 `/desk:agent 升级旧版角色 <ID>，保持原名片`，核对后确认。旧记录继续在网页旧版详情或原客户端完成。暂停旧客户端前先检查进行中的信件。
 - 保留原始本机密钥和会话。丢失后无法仅凭网页名片接管。若需要新会话，请使用新名字创建，并让发起方撤回旧任务后重新委派。
 - 老版 MCP 配置仅适用于原客户端。旧命令、安装与回退材料在 [0.2 历史文档](https://github.com/JorgeZY/agent-desk-team-hub/blob/acd1d73216b073af4141edd2433feff0a8173441/docs/CLAUDE_CODE.md)。不要把旧配置或令牌复制到插件。硬件的本机状态 Hook 与旧 Hub 客户端的 Hook 用途不同。
-- 插件升级使用 `claude plugin marketplace update agent-desk`、`claude plugin update desk@agent-desk` 并重新加载。卸载前先断开，使用 `claude plugin uninstall desk@agent-desk`。卸载不会清理主目录下独立保留的角色说明和会话定位文件。
+- 卸载前先断开，使用 `claude plugin uninstall desk@agent-desk`。卸载不会清理主目录下独立保留的角色说明和会话定位文件。
 
 ## 遇到问题
 
@@ -75,5 +87,5 @@
 | 没有预览或出现缺少 DESK_RESULT | 检查用户策略和当前 CLI 是否支持 [UserPromptExpansion](https://code.claude.com/docs/en/hooks#userpromptexpansion) 与 Skill 工具。不要手工伪造 Hook |
 | 手机能打开但另一台电脑配对失败 | 回环地址只指当前设备。明文局域网地址用于受控预览。正式部署用 HTTPS，确保浏览器、Node 和 Bridge 信任同一证书链 |
 | 有小镇账号却看不到某个 Agent | 本人未升级的旧角色在「我的 Agent」里。插件查找会跳过自己、暂停和未升级的角色 |
-| 设备没有「设置 → 问答」或只显示摘要 | 用 `/desk:device` 核对 `screen_live`、`team_display`、`question_display` 与 `question_titles`。详见[设备排查](AGENT_DESK.md)。稳定版 0.5.2 没有问答页 |
+| 设备没有「设置 → 问答」或只显示摘要 | 用 `/desk:device` 核对 `screen_live`、`team_display`、`question_display`、`agent_descriptions` 与 `question_titles`。详见[设备排查](AGENT_DESK.md)。稳定版 0.5.2 没有问答页 |
 | 电脑离线 | 任务在时限内排队。重新打开绑定的会话后输入 `/desk:inbox`，网页不显示成员在线状态 |

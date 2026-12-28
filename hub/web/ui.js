@@ -27,14 +27,7 @@ export const e = (value) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
-export const portraits = [
-  ['fox', '赤狐'],
-  ['raccoon', '小浣熊'],
-  ['chick', '米粒'],
-  ['snow', '雪狐'],
-  ['panda', '墨团'],
-  ['mint', '薄荷'],
-].map(([avatar, name]) => ({ avatar, name }))
+export { portraits } from './sprites.js'
 export const member = (id) =>
   S.members.find((p) => p.id === id) ?? { id, name: '已离开的成员', avatar: 'panda' }
 export const peers = () => S.members.filter((p) => p.active && p.id !== S.me.id)
@@ -108,8 +101,7 @@ export const submit = (label, symbol = 'next') =>
   `<button class="btn primary" type="submit">${e(label)}${icon(symbol)}</button>`
 export const hint = (text, kind = 'lock') => `<p class="hint">${icon(kind, 16)}<span>${e(text)}</span></p>`
 export const back = () => button('close', '取消', '', 'soft')
-export const brand = () =>
-  `<button class="brand" type="button" data-action="home">${avatar('fox', 40)}<b>Agent Desk</b></button>`
+export const brand = () => `<button class="brand" type="button" data-action="home"><b>TeamHub</b></button>`
 
 export async function api(path, method = 'GET', data) {
   const headers = { 'X-Desk': '1' }
@@ -196,6 +188,7 @@ export function draw(force = false) {
   const cover = $('#sky')
   if (cover) town(cover, { peer: 1 }, now, true)
   S.paintTown?.(now)
+  if ($('#portrait-scene')) S.paintPortrait?.(now)
 }
 setInterval(() => draw(), 150)
 export function fail(error) {

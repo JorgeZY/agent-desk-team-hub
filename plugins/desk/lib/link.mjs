@@ -7,7 +7,7 @@ export function origin(raw) {
   try {
     u = new URL(raw)
   } catch {
-    throw new DeskError('请输入 Team Hub 的完整根地址。')
+    throw new DeskError('请输入 TeamHub 的完整根地址。')
   }
   check(
     typeof raw === 'string' &&
@@ -195,6 +195,7 @@ export async function personal() {
       screen_live: info.usb?.live === true,
       team_display: info.usb?.team === true,
       question_display: info.usb?.feed === true,
+      agent_descriptions: info.usb?.descriptions === true,
       question_titles: info.team.topics === true,
       claude_online: count(info.claude?.online),
       claude_waiting: count(info.claude?.waiting),

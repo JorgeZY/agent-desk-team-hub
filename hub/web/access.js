@@ -196,12 +196,12 @@ actions.connect = async () => {
   show(
     '连接插件',
     `
-   <section class="link-pane"><div class="link-intro">${avatar('fox', 52)}<div><strong>Claude Code · desk</strong><p>每台电脑配对一次，所有项目都能用。</p></div></div>
+   <section class="link-pane"><div class="link-intro"><div><strong>Claude Code · desk</strong><p>每台电脑配对一次，所有项目都能用。</p></div></div>
    <details ${tokens.some((t) => t.scope === 'plugin') ? '' : 'open'}><summary>安装插件和获取配对码</summary>${setupCommands()}</details></section>
    <form data-form="pair" class="pair-form">
     <label>本机配对码<input name="code" autocomplete="off" autocapitalize="characters" required maxlength="9" placeholder="8 位字母与数字"></label>
     <label class="desk-choice"><input type="checkbox" name="screen"><span><strong>连接我的 Agent Desk</strong><small>在设备上显示待办、同事和 Agent 形象。</small></span></label>
-    <label class="desk-choice topic-choice" hidden><input type="checkbox" name="topics"><span><strong>显示提问记录和标题</strong><small>小屏能看到我发出和收到的问题标题、提问人、Agent 和进度。正文与答复留在原会话。</small></span></label>
+    <label class="desk-choice topic-choice" hidden><input type="checkbox" name="topics"><span><strong>显示问题标题和 Agent 介绍</strong><small>小屏显示我收发的问题标题、对方姓名、Agent 名字、公开介绍和进度。正文与答复留在原会话。</small></span></label>
     ${hint('只输入自己刚在 Claude Code 里生成的配对码。此电脑将能以你的身份处理团队委派。')}
     <div class="form-actions">${submit('确认配对', 'plug')}</div>
    </form>
@@ -210,8 +210,8 @@ actions.connect = async () => {
      tokens
        .map(
          (t) => `<div><span><strong>${e(t.label)} · #${t.id.slice(0, 5)}</strong>
-    <small>${t.scope === 'screen' ? (t.topics ? '提问记录与标题' : '仅待办摘要') : t.scope === 'legacy' ? '旧版客户端' : '个人插件'} · ${date(t.expires)} 到期</small></span>
-    ${t.scope === 'screen' ? button('toggleTopics', t.topics ? '隐藏标题' : '显示标题', '', 'mini', `data-id="${t.id}" data-enabled="${t.topics ? '0' : '1'}"`) : ''}
+    <small>${t.scope === 'screen' ? (t.topics ? '问题标题与 Agent 介绍' : '仅待办摘要') : t.scope === 'legacy' ? '旧版客户端' : '个人插件'} · ${date(t.expires)} 到期</small></span>
+    ${t.scope === 'screen' ? button('toggleTopics', t.topics ? '隐藏详情' : '显示详情', '', 'mini', `data-id="${t.id}" data-enabled="${t.topics ? '0' : '1'}"`) : ''}
     ${button('revokeToken', '断开', '', 'mini', `data-id="${t.id}" data-scope="${e(t.scope)}"`)}</div>`,
        )
        .join('') || '<p class="small">还没有已配对的设备。</p>'
@@ -225,10 +225,11 @@ actions.connect = async () => {
 }
 actions.toggleTopics = async (b) => {
   const enabled = b.dataset.enabled === '1'
-  if (enabled && !confirm('允许这台 Agent Desk 显示我收发的问题标题、提问人、Agent 和进度？')) return
+  if (enabled && !confirm('允许这台 Agent Desk 显示我收发的问题标题、对方姓名、Agent 和公开介绍及进度？'))
+    return
   await api('/tokens/' + b.dataset.id + '/topics', 'PUT', { enabled })
   await actions.connect()
-  toast(enabled ? '已允许显示提问记录' : '已关闭标题，下次同步生效')
+  toast(enabled ? '已允许显示提问记录' : '已隐藏详情，下次同步生效')
 }
 forms.pair = async (data) => {
   const code = data.code.trim().replace(/[- ]/g, '').toUpperCase()

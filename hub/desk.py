@@ -9,17 +9,18 @@ MAX_BYTES = 2048
 SLOT_LIMIT = 3
 FEED_LIMIT = 6
 FEED_BYTES = 12288
+DETAIL_BYTES = 24576
 KINDS = {"draft": "send", "open": "accept", "accepted": "reply", "replied": "review"}
 
 
-def questions(db, user):
+def questions(db, user, details):
     # A short-lived display identity prevents false alerts when a Desk is re-paired.
     # The snapshot has no raw member, route, session, project or letter identifiers.
     stream = digest(user.credential + ":feed")[:16]
     feed = {"stream": stream}
     for direction, mine, peer in (("in", "recipient", "sender"), ("out", "sender", "recipient")):
         rows = db.execute(
-            f"""SELECT l.id,l.topic,l.state,m.name,r.agent_name,r.picked_at,
+            f"""SELECT l.id,l.topic,l.state,m.name,r.agent_name,r.picked_at,r.mission,
                        coalesce(a.avatar,m.avatar) AS avatar,
                        max(l.updated,coalesce(r.picked_at,0)) AS changed
                 FROM letters l JOIN members m ON m.id=l.{peer}
@@ -37,6 +38,8 @@ def questions(db, user):
                 "agent": r["agent_name"] or "",
                 "avatar": r["avatar"],
                 "topic": r["topic"],
+                # Public job summary at the time of the question, never local instructions.
+                **({"mission": r["mission"]} if details and r["mission"] else {}),
                 "stage": "working" if r["state"] == "accepted" and r["picked_at"] else r["state"],
             }
             for r in rows
@@ -53,7 +56,7 @@ def questions(db, user):
     return feed
 
 
-def preview(db, user: Principal, *, feed=False) -> dict:
+def preview(db, user: Principal, *, feed=False, details=False) -> dict:
     if user.scope != "screen":
         user.human()
     owner = db.execute("SELECT avatar,agent,name FROM members WHERE id=?", (user.id,)).fetchone()
@@ -92,10 +95,10 @@ def preview(db, user: Principal, *, feed=False) -> dict:
             "SELECT 1 FROM screen_topics WHERE credential=?", (user.credential,)
         ).fetchone()
     ):
-        team["feed"] = questions(db, user)
+        team["feed"] = questions(db, user, details)
     payload = {"team": team}
     if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf8")) > (
-        FEED_BYTES if "feed" in team else MAX_BYTES
+        (DETAIL_BYTES if details else FEED_BYTES) if "feed" in team else MAX_BYTES
     ):
         raise RuntimeError("Team preview exceeds its separate byte budget")
     return payload

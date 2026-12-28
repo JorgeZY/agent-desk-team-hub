@@ -1,6 +1,6 @@
 ---
 name: connect
-description: 本人配对 Claude Code 与 Team Hub，可同时给 Agent Desk 授予只读摘要权限。
+description: 本人配对 Claude Code 与 TeamHub，可选配 Agent Desk 的只读摘要和问题详情。
 argument-hint: "[Hub 根地址，网页确认后留空]"
 disable-model-invocation: true
 ---

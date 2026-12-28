@@ -17,7 +17,7 @@ function chrome() {
   S.header = headerKey()
   const count = S.pendingCount
   const me = S.me
-  document.title = (count ? '(' + count + ') ' : '') + (rooms[S.tab] || '个人形象') + ' · Agent Desk'
+  document.title = (count ? '(' + count + ') ' : '') + (rooms[S.tab] || '个人形象') + ' · TeamHub'
   $('#header').innerHTML = `
    ${brand()}<nav class="nav" aria-label="主导航">${Object.entries(rooms)
      .map(
@@ -46,6 +46,7 @@ S.go = (tab, agent) => {
   )
     return
   if (S.tab === 'town') leaveTown()
+  if (S.tab === 'workshop') S.paintPortrait = null
   close()
   S.tab = tab
   document.body.classList.toggle('playing-town', tab === 'town')
@@ -123,7 +124,7 @@ S.expired = () => {
     header: '',
   })
   close()
-  document.title = '团队小镇 · Agent Desk'
+  document.title = 'TeamHub'
   access()
 }
 document.addEventListener('visibilitychange', () => {

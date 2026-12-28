@@ -28,6 +28,7 @@ FILES = (
     "plugins/desk/bin/entry.mjs",
     "plugins/desk/hooks/hooks.json",
     "plugins/desk/lib/link.mjs",
+    "plugins/desk/lib/companions.mjs",
     "plugins/desk/lib/local.mjs",
     "plugins/desk/lib/portrait.mjs",
     "plugins/desk/lib/work.mjs",

@@ -1,3 +1,4 @@
+import { cardColor, gallery } from './portraits.js'
 import {
   $,
   $$,
@@ -69,7 +70,7 @@ export function renderAgents() {
       .map(
         (a) => `<article class="panel agent-card">
     <button class="agent-head" data-action="agentCard" data-id="${a.agent_id}">
-      <span class="portrait ${a.avatar.length === 256 ? 'custom' : a.avatar}">${avatar(a.avatar, 58)}</span>
+      <span class="portrait ${cardColor(a.avatar)}">${avatar(a.avatar, 64)}</span>
       <span class="intro"><strong>${e(a.name)} ${note(a)}</strong><small>${where(a)}</small></span>${icon('right', 16)}
     </button>
     <p>${e(a.mission)}</p>
@@ -81,7 +82,7 @@ export function renderAgents() {
   </article>`,
       )
       .join('') ||
-      `<div class="panel empty">${studio('fox', 'await')}<h3>${reset ? '没有匹配的角色' : filter === 'mine' ? '在项目中创建你的第一个角色' : '还没有公开的 Agent'}</h3>
+      `<div class="panel empty">${studio(S.me.avatar, 'await')}<h3>${reset ? '没有匹配的角色' : filter === 'mine' ? '在项目中创建你的第一个角色' : '还没有公开的 Agent'}</h3>
    <p>${reset ? '换个项目名或专长试试。' : '在项目目录中打开 Claude Code，使用 /desk:agent 发布一张名片。'}</p>
    ${reset ? button('clearRoleSearch', '查看全部', '', 'soft') : button('registerAgent', '创建 Agent', 'plus', 'soft')}</div>`,
   )
@@ -113,8 +114,9 @@ actions.registerAgent = () =>
   show(
     '创建 Agent',
     `
- <p>打开目标项目的 Claude Code 主会话，输入你的角色要求。</p>
+ <div class="role-gallery" aria-label="随机形象示例">${gallery.map((id) => `<span class="portrait ${cardColor(id)}">${avatar(id, 48)}</span>`).join('')}</div>
+ <p>在项目的 Claude Code 主会话里，输入角色名和职责。</p>
  ${commandBox('/desk:agent 创建演示顾问，负责核对公开演示范围和产品资料，项目别名为产品发布')}
- <p class="small">每个 Agent 随机生成一个造型。同一会话中的角色共享上下文，需要隔离资料时请新开会话。</p>
+ <p class="small">插件会随机生成形象。每个角色和创建它的会话绑定，想分开上下文时请新开会话。</p>
  <div class="form-actions">${button('connect', '连接插件', 'plug', 'primary')}</div>`,
   )

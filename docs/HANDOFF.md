@@ -1,11 +1,11 @@
-# 0.4 交接与复验
+# 0.5 交接与复验
 
-当前交付包含私有 Team Hub、原生 Claude Code 市场插件和 [Agent Desk 硬件补丁](../hardware/README.md)。下一位开发者从 [CLAUDE.md](../CLAUDE.md) 进入。运行侧使用 Python 3.12、SQLite、单 worker。插件侧使用 Node.js 内置模块。0.2 客户端仅为兼容与迁移保留。
+当前交付包含私有 TeamHub、原生 Claude Code 市场插件和 [Agent Desk 硬件补丁](../hardware/README.md)。下一位开发者从 [CLAUDE.md](../CLAUDE.md) 进入。运行侧使用 Python 3.12、SQLite、单 worker。插件侧使用 Node.js 内置模块。0.2 客户端仅为兼容与迁移保留。
 
 ## 接手顺序
 
 1. 用 [非编程场景](SCENARIOS.md) 跑通一次双人问答。小镇导航是「小镇 / 找 Agent / 问答」。点人看他的角色，点伙伴查看具体的项目名片。个人头像生成和 Agent 随机外观见[像素规范](AVATAR.md)。
-2. 对照 [API](API.md) 和 [test_town.py](../tests/test_town.py) 阅读 `screen_topics`、`hub/desk.py`、`hub/letters.py`。`working` 由 `picked_at` 推导，旧客户端继续使用 `accepted`。提问与答复正文只在已授权原会话读取。标题投影要有独立设备授权。
+2. 对照 [API](API.md) 和 [test_town.py](../tests/test_town.py) 阅读 `screen_topics`、`hub/desk.py`、`hub/letters.py`。`working` 由 `picked_at` 推导，旧客户端继续使用 `accepted`。提问与答复正文只在已授权原会话读取。问题列表依赖单独的设备授权。标题和公开职责来自发信时的记录。设备的 `X-Desk-Details: 1` 请求头与 USB `TEAM_DESC=1` 能力分别控制两段传输。
 3. [恢复硬件代码](../hardware/README.md)，阅读 [USB 数据与通知](AGENT_DESK.md)。模拟器与设备共用视图和提示音代码。[演示视频](assets/agent-desk-questions.mp4)来自合成问题和自动触摸，未使用用户数据。
 
 ## 已验证的路径
@@ -13,10 +13,11 @@
 | 范围 | 方法与证据 |
 | --- | --- |
 | HTTP、WebSocket、权限和迁移 | [test_plugin.py](../tests/test_plugin.py) 覆盖配对竞争、过期、撤销、跨角色与旧版隔离、发送和恢复。其余 tests 保留旧 HTTP、MCP 进程和账号回归 |
+| 形象 | [test_portraits.py](../tests/test_portraits.py) 逐张验证 12 个个人预设、584 组伙伴、0.4 旧造型与自定义图回退。设置 `TEAM_HUB_DESK_REPO` 时额外比对 Bridge 的动物预设 |
 | 分发插件 | [test_native_plugin.py](../tests/test_native_plugin.py) 以不同主目录调用生产 Node Hook，对真实本地 Hub 执行角色、跨用户委派、取件、确认与答复。验证 0.2 同路由 |
 | 真实 CLI | [test_plugin_cli.py](../tests/test_plugin_cli.py) 从登录后的 Hub 下载市场包，在临时配置安装市场、加载插件、运行真实斜杠命令和 Skill，验证头像预览及确认、原会话恢复、另一会话拒绝、撤销。使用 Claude Code 2.1.330 和本地模拟模型响应，不需要云端模型密钥。另用 HTTPS Git 地址和本机已有 GitHub 授权验证远程安装 |
 | Hub 与硬件 | [test_personal_api.py](../tests/test_personal_api.py) 串联真实插件、Hub、Bridge HTTP 与只读凭据，覆盖标题授权、确认处理、首次读取、落盘过滤、撤销和断开。另解压 Windows 便携包，在隔离端口连接合成 Hub，核对双向问答、3 项待办、API 与落盘过滤、撤销清空 |
-| Docker | [compose_smoke.py](../scripts/compose_smoke.py) 使用独立项目验证 15 名成员、15 份插件与小屏配对、30 个角色、14 次委派、双向标题、重启和还原。用 [upgrade_smoke.py](../scripts/upgrade_smoke.py) 从 0.1、0.2 和 0.3 镜像分别演练旧卷升级与回滚 |
+| Docker | [compose_smoke.py](../scripts/compose_smoke.py) 使用独立项目验证 15 名成员、15 份插件与小屏配对、30 个角色、14 次委派、双向标题与职责、重启和还原。用 [upgrade_smoke.py](../scripts/upgrade_smoke.py) 从 0.1、0.2、0.3 和 0.4 镜像分别演练旧卷升级与回滚 |
 | UI | 使用合成账号在 320、390、768、1024、1280 和桌面宽度检查街区导航、配对、项目名片、[问答进度](assets/question.png)与个人形象。截图见 [首页](assets/town.png)、[移动端](assets/mobile.png)、[小屏](assets/desk-lvgl.png) |
 | 硬件仓库 | 133 项 Bridge 单测通过，普通与设备内存限制两种配置的 6 项 CTest 均通过，已编译 ESP32 应用，模拟器和串口替身验证了能力协商。未对实物刷写、触摸或验收 |
 
@@ -39,7 +40,7 @@ export TEAM_HUB_DESK_REPO="$(cd ../agent-desk-personal && pwd)"
 uv run --locked --extra client python -m pytest -q tests/test_plugin_cli.py tests/test_personal_api.py
 docker compose config --quiet
 python scripts/compose_smoke.py
-python scripts/upgrade_smoke.py --from-image agent-desk-team-hub:pre-town-03
+python scripts/upgrade_smoke.py --from-image agent-desk-team-hub:pre-art-04
 ```
 
 上例的旧镜像标签需要先在本机准备好。测试脚本只回收自己创建的随机 Compose 项目。已构建新镜像时可传 `--no-build` 给 compose_smoke。备份与回退细节见 [部署](DEPLOYMENT.md)。
@@ -47,7 +48,7 @@ python scripts/upgrade_smoke.py --from-image agent-desk-team-hub:pre-town-03
 ## 待实地验收
 
 1. 在受信任团队 HTTPS 地址用两台真实电脑、两名成员和各自的 Claude 账号完成[两个场景](SCENARIOS.md)。核对真实模型是否按 Skill 描述生成结构化字段、完整展示预览，并尊重指令与数据的边界。
-2. 在目标板核对 `TEAM=1 TEAM_FEED=2`、实际音量、信封点击、标题开关、收发翻页、拔插和本地批准优先。请单独安排授权刷机，保留原设备设置和固件。
+2. 在目标板核对 `TEAM=1 TEAM_FEED=2 TEAM_DESC=1`、实际音量、信封点击、详情开关、介绍翻页、收发翻页、拔插和本地批准优先。请单独安排授权刷机，保留原设备设置和固件。
 3. 引入不同电脑、域名或项目路径之前，先讨论原会话不可用时的显式迁移。当前没有管理员强制接管、跨机自动改绑、自动唤醒终端或后台代答。
 4. 配对凭据和未确认内容在系统用户目录中明文存储。若要做更严格的组织级隔离，优先评估操作系统凭据库、保留期与人工确认的独立可信界面。请保持原版密钥和路由兼容性。
 

@@ -132,6 +132,10 @@ class Instance:
             assert market.testzip() is None
             assert "plugins/desk/hooks/hooks.json" in market.namelist()
             assert "plugins/desk/lib/portrait.mjs" in market.namelist()
+            asset = first.base.removesuffix("api/v1/") + "assets/companions.js"
+            with first.web.open(asset, timeout=8) as js:
+                assert "javascript" in js.headers["Content-Type"]
+                assert js.read() == market.read("plugins/desk/lib/companions.mjs")
             assert "plugins/desk/skills/avatar/SKILL.md" in market.namelist()
             assert (
                 json.loads(market.read(".claude-plugin/marketplace.json"))["name"] == "agent-desk"
@@ -236,8 +240,17 @@ class Instance:
             record = received["in"][0]
             assert record["peer"] == "体验员0" and record["agent"] == peer.card["name"]
             assert record["topic"] == f"资料核对 {i}" and record["stage"] == "replied"
+        for api, _ in pairs:
+            api.desk.web.addheaders.append(("X-Desk-Details", "1"))
+        sent = sender.desk.call("desk")["team"]["feed"]
+        for row in sent["out"]:
+            assert row["mission"] == "核对资料并给出公开依据"
+        for peer, _ in pairs[1:]:
+            row = peer.desk.call("desk")["team"]["feed"]["in"][0]
+            assert row["mission"] == "核对资料并给出公开依据"
+            assert set(row) == {"peer", "agent", "avatar", "topic", "stage", "key", "mission"}
         print(
-            "PASS 15 members, 14 exchanges, 3 legacy slots, private two-way question displays",
+            "PASS 15 members, 14 exchanges, 3 legacy slots, private two-way titles and missions",
             flush=True,
         )
         snapshot = self.manage("backup")

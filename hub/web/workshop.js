@@ -16,9 +16,15 @@ import {
   submit,
   toast,
 } from './ui.js'
-import { palette } from './art.js'
+import { palette, pixelGrid } from './art.js'
+import { overlook } from './overlook.js'
 import { sprite } from './sprites.js'
 
+const ideas = [
+  ['旅行摄影师', '戴着蓝色围巾、背着相机的橘猫'],
+  ['海边邮差', '戴海军帽、斜挎旧邮包的信天翁'],
+  ['夜班天文学家', '戴圆眼镜、捧着一颗小星星的紫发天文学家'],
+]
 const format = 'agent-desk-16-v1'
 const prompt = (
   description,
@@ -61,33 +67,51 @@ export function workshop() {
   main.innerHTML = `<section class="page-heading"><h1>个人形象</h1>${button('town', '返回小镇', 'left', 'soft')}</section>
     <form data-form="identity" id="identity" class="identity">
       <section class="panel self-card">
-        <div class="portrait-view"><div id="my-sprite"></div><strong id="my-name"></strong></div>
-        <label>显示名<input required maxlength="20" name="name" value="${e(me.name)}" autocomplete="nickname"></label>
-        <fieldset><legend>预设形象</legend><div class="presets-grid">${portraits.map((p) => `<button type="button" data-action="chooseAvatar" data-portrait="${p.avatar}" title="${p.name}" aria-label="${p.name}">${avatar(p.avatar, 40)}</button>`).join('')}</div></fieldset>
-        <div class="save-person"><small role="status" id="changes"></small>${submit('保存形象', 'check')}</div>
+        <div class="portrait-view">
+           <canvas id="portrait-scene" width="240" height="96" aria-hidden="true"></canvas>
+           <div id="my-sprite"></div><strong id="my-name"></strong>
+        </div>
+        <fieldset><legend>预设形象</legend>
+        <div class="presets-grid">${portraits.map((p) => `<button type="button" data-action="chooseAvatar" data-portrait="${p.avatar}" title="${p.name}" aria-label="${p.name}">${avatar(p.avatar, 48)}<span>${p.name}</span></button>`).join('')}</div></fieldset>
+        <div class="save-person"><label>显示名<input required maxlength="20" name="name" value="${e(me.name)}" autocomplete="nickname"></label>
+         <small role="status" id="changes"></small>${submit('保存形象', 'check')}</div>
       </section>
       <section class="panel create-portrait">
+       <div class="pocket-sample">
+         <canvas id="pocket-preview" width="16" height="16" aria-label="设备上的像素形象"></canvas>
+         <div><strong>小屏预览</strong><span>16 × 16 像素</span></div>
+         ${button('exportAvatar', '导出 JSON', 'download', 'mini')}
+       </div>
        <h2>${icon('spark', 22)}用 AI 生成</h2>
-       <label>描述你的形象<input id="idea" placeholder="背着相机、戴蓝色围巾的橘猫" maxlength="180"></label>
-       <div class="code-row"><code id="avatar-command"></code>${button('copy', '复制', 'copy', 'mini', 'data-field="avatar-command"')}</div>
-       <p class="small">粘贴到 Claude Code，确认预览后头像会自动更新。</p>
+       <div class="idea-section">
+        <label>描述你的形象<input id="idea" placeholder="${ideas[0][1]}" maxlength="180"></label>
+        <div class="suggestions">${ideas.map(([name], index) => `<button type="button" data-action="idea" data-idea="${index}">${name}</button>`).join('')}</div>
+       </div>
+       <div class="command-sample">
+        <div class="code-row"><code id="avatar-command"></code>${button('copy', '复制', 'copy', 'mini', 'data-field="avatar-command"')}</div>
+        <p class="small">粘贴到 Claude Code，确认预览后自动更新。</p>
+       </div>
        <details class="import-avatar">
         <summary>用其他 AI 生成或导入头像</summary>
-        <p class="small">复制规范给 AI，把返回的 JSON 粘贴到下方，在个人形象里预览并保存。</p>
+        <p class="small">把规范发给 AI，粘贴或导入返回的 JSON，预览后保存。</p>
         <div class="tools">${button('copy', '复制头像规范', 'copy', 'soft', 'data-field="spec"')}${button('uploadAvatar', '导入 JSON', 'upload', 'soft')}</div>
         <textarea id="spec" rows="6" readonly aria-label="头像生成规范"></textarea>
         <input type="file" accept=".json,application/json" id="avatar-file" hidden>
         <label>像素数据<textarea rows="4" id="pixels" placeholder='{"format":"agent-desk-16-v1", "pixels":[…]}' maxlength="4096"></textarea></label>
-        <div class="tools">${button('previewAvatar', '预览头像', 'eye', 'soft')}${button('exportAvatar', '导出当前头像', 'download', 'bare')}</div>
+        <div class="tools">${button('previewAvatar', '预览头像', 'eye', 'soft')}</div>
        </details>
        <div class="fresh-avatar" hidden><span>头像或显示名已在其他会话更新。</span>${button('refreshAvatar', '载入新形象', 'user', 'mini')}</div>
       </section>
     </form>`
   let portrait = me.avatar
+  S.paintPortrait = overlook($('#portrait-scene'))
   const form = $('#identity'),
     name = form.elements.name
   function render() {
-    $('#my-sprite').innerHTML = avatar(portrait, 112)
+    $('#my-sprite').innerHTML = avatar(portrait, 128)
+    const screen = $('#pocket-preview').getContext('2d')
+    screen.clearRect(0, 0, 16, 16)
+    pixelGrid(screen, sprite(portrait), 0, 0, 16)
     $('#my-name').textContent = name.value.trim() || '我'
     const dirty = name.value.trim() !== me.name || portrait !== me.avatar
     $('#changes').textContent = dirty ? '未保存' : ''
@@ -101,6 +125,14 @@ export function workshop() {
     const idea = $('#idea').value.trim() || $('#idea').placeholder
     $('#avatar-command').textContent = '/desk:avatar ' + idea
     $('#spec').value = prompt(idea)
+    $$('.suggestions button').forEach((b) =>
+      b.setAttribute('aria-pressed', ideas[b.dataset.idea][1] === idea),
+    )
+  }
+  actions.idea = (b) => {
+    $('#idea').value = ideas[b.dataset.idea][1]
+    generate()
+    $('#idea').focus()
   }
   name.oninput = render
   $('#idea').oninput = generate

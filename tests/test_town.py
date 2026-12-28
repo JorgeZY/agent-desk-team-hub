@@ -6,7 +6,7 @@ from conftest import action, question
 from test_agents import CARD, session, task
 from test_plugin import pair
 
-from hub.desk import FEED_BYTES, FEED_LIMIT
+from hub.desk import DETAIL_BYTES, FEED_BYTES, FEED_LIMIT
 
 V2 = {"X-Desk-Feed": "2"}
 
@@ -46,7 +46,8 @@ def test_two_way_feed_scopes_history_and_privacy(lab, people):
     a.post("letters", json=question(b, topic="draft secret")).raise_for_status()
     # Rename does not retroactively change the agent a question was directed to.
     r.put(
-        "agents/" + role["agent_id"], json={**CARD, "name": "新名字", "version": 1, "paused": False}
+        "agents/" + role["agent_id"],
+        json={**CARD, "name": "新名字", "mission": "新职责", "version": 1, "paused": False},
     ).raise_for_status()
     assert not read(third)["in"] and not read(third)["out"]
     x, y = read(own), read(other)
@@ -63,6 +64,15 @@ def test_two_way_feed_scopes_history_and_privacy(lab, people):
             stage="open",
         )
     assert work["topic"] not in r.get("plugin/inbox").text
+    for participant in [a, b]:
+        visible = participant.get("letters/" + key).raise_for_status().json()
+        assert visible["mission"] == CARD["mission"] and visible["agent_name"] == CARD["name"]
+        assert not {"question", "answer", "source", "draft"} & visible.keys()
+    assert admin.get("letters/" + key).status_code == 404
+    for device, side in ((own, "out"), (other, "in")):
+        detail = device.get("desk", headers={"X-Desk-Details": "1"}).json()["team"]["feed"][side][0]
+        assert detail == {**read(device)[side][0], "mission": CARD["mission"]}
+        assert "新职责" not in str(detail) and work["question"] not in str(detail)
 
     def stage(value):
         for d, side in [(own, "out"), (other, "in")]:
@@ -112,7 +122,10 @@ def test_feed_max_length_and_mixed_terminal_states(lab, people):
         ).raise_for_status()
     for actor, default in [(r, s), (s, r)]:
         role = (
-            actor.post("agents", json={**CARD, "avatar": "f" * 256, "name": "💫" * 20})
+            actor.post(
+                "agents",
+                json={**CARD, "avatar": "f" * 256, "name": "💫" * 20, "mission": "🚀" * 240},
+            )
             .raise_for_status()
             .json()
         )
@@ -129,7 +142,10 @@ def test_feed_max_length_and_mixed_terminal_states(lab, people):
                 ).raise_for_status()
     for device in (left, right):
         frame = read(device)
+        detailed = device.get("desk", headers={"X-Desk-Details": "1"}).raise_for_status()
+        assert FEED_BYTES < len(detailed.content) <= DETAIL_BYTES
         for side in ("in", "out"):
+            assert all(r["mission"] == "🚀" * 240 for r in detailed.json()["team"]["feed"][side])
             assert len(frame[side]) == FEED_LIMIT
             assert [p["stage"] for p in frame[side][-2:]] == ["cancelled", "declined"]
             assert all(len(p["topic"]) == 60 for p in frame[side])
@@ -148,6 +164,7 @@ def test_existing_screen_without_explicit_consent_and_invalid_opt_in(lab, people
     screen = lab.client(result["screen"])
     draft = a.post("letters", json=question(b)).json()
     action(a, draft, "publish")
+    assert "feed" not in screen.get("desk", headers={"X-Desk-Details": "1"}).json()["team"]
     assert "feed" not in screen.get("desk").json()["team"]
     screen.headers.update(V2)
     assert read(screen)["out"][0]["agent"] == ""

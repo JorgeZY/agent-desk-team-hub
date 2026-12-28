@@ -3,6 +3,7 @@
 import os
 import threading
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from test_agents import CARD, session, task
@@ -67,11 +68,22 @@ def test_personal_api(tmp_path, monkeypatch, lab, people):
             item = snapshot["team"]["feed"]["in"][0]
             assert (item["topic"], item["stage"]) == (work["topic"], "accepted")
             assert item["peer"] == sender.me["name"] and item["agent"] == role["name"]
+            assert item["mission"] == role["mission"]
             assert work["question"] not in str(snapshot)
             assert "feed" not in (tmp_path / "live.json").read_text(encoding="utf8")
             actual = product.command("device")
             assert actual["question_titles"] and not actual["question_display"]
+            assert not actual["agent_descriptions"]
+            server.device = Mock()
+            server.device.status.return_value = {"status": "LIVE=1 TEAM=1 TEAM_FEED=2"}
+            legacy = product.command("device")
+            assert legacy["question_display"] and not legacy["agent_descriptions"]
+            server.device.status.return_value = {"status": "LIVE=1 TEAM=1 TEAM_FEED=2 TEAM_DESC=1"}
+            actual = product.command("device")
+            assert actual["question_display"] and actual["agent_descriptions"]
+            server.device = None
             assert work["topic"] not in str(actual)
+            assert role["mission"] not in str(actual)
             product.run("read", letter_id=sent["id"])
             clock[0] += 11
             store.personal.poll()

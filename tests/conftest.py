@@ -1,10 +1,13 @@
 """Run the real ASGI app on isolated loopback ports. Never touch a user's desk or Claude settings."""
 
+import json
+import re
 import secrets
 import socket
 import threading
 import time
 from contextlib import ExitStack
+from pathlib import Path
 
 import httpx
 import pytest
@@ -13,6 +16,17 @@ import uvicorn
 from hub.app import create_app
 
 PASSWORD = "test-" + secrets.token_hex(12)
+
+
+@pytest.fixture
+def robot_pixels():
+    example = Path(__file__).parents[1] / "docs/assets/robot.json"
+    portrait = json.loads(example.read_text(encoding="utf8"))
+    assert portrait["format"] == "agent-desk-16-v1"
+    rows = portrait["pixels"]
+    assert isinstance(rows, list) and len(rows) == 16
+    assert all(re.fullmatch("[0-9a-f]{16}", row) for row in rows)
+    return rows
 
 
 class Lab:

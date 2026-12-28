@@ -3,7 +3,6 @@ import secrets
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from pathlib import Path
 
 import httpx
 import pytest
@@ -121,12 +120,14 @@ def test_invites_and_disabling(lab, people):
     assert a.post("letters", json=question(b)).status_code == 422
 
 
-def test_profiles_avatars_and_revocation(lab, people):
+def test_profiles_avatars_and_revocation(lab, people, robot_pixels):
     _, a, b = people
     profile = {k: v for k, v in a.me.items() if k not in ("handle", "id", "admin", "active")}
     for image in ["0" * 256, "z" * 256, "1" * 257, "<svg onload='bad'>"]:
         assert a.put("me", json={**profile, "avatar": image}).status_code == 422
-    robot = json.loads((Path(__file__).parents[1] / "docs/assets/robot.json").read_text())["pixels"]
+    # The export is row-oriented. Web and plugin clients send one indexed string.
+    assert a.put("me", json={**profile, "avatar": robot_pixels}).status_code == 422
+    robot = "".join(robot_pixels)
     assert a.put("me", json={**profile, "avatar": robot, "name": "阿星"}).is_success
     assert a.put("me", json=profile).status_code == 409
     found = b.get("members", params={"q": "阿星"}).json()["members"]

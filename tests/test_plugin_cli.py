@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_marketplace_session(tmp_path, lab, people, fake_model):  # noqa: F811
+def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  # noqa: F811
     assert Path(CLI).is_absolute()
     _, user, _ = people
     tmp = tmp_path
@@ -120,8 +120,8 @@ def test_marketplace_session(tmp_path, lab, people, fake_model):  # noqa: F811
     assert "error" in invoke(draft["confirm"], str(uuid.uuid4()))
     created = invoke(draft["confirm"], sid, True)
     assert created["role"]["here"] and created["committed"] == "create"
-    pixels = ["0" * 16] + ["01" + "7" * 12 + "10"] * 14 + ["0" * 16]
-    drawing = invoke("/desk:avatar 一只像素方块", sid, True, {"op": "avatar", "pixels": pixels})
+    pixels = robot_pixels
+    drawing = invoke("/desk:avatar 一个像素机器人", sid, True, {"op": "avatar", "pixels": pixels})
     assert drawing["local_preview"] and drawing["description"]["pixels"] == pixels
     assert user.get("me").json()["avatar"] != "".join(pixels)
     assert invoke(drawing["confirm"], sid, True)["committed"] == "avatar"

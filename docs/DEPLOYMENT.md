@@ -37,10 +37,10 @@ HUB_PORT=47830
 HUB_ORIGIN=https://desk.example.com
 ```
 
-3. 替换 [deploy/Caddyfile](../deploy/Caddyfile) 中的域名，把对应站点加入主机上的 Caddy，保证 `/api/v1/events` 可以 WebSocket 升级。也可用现有代理保留 Host、Origin 与 Upgrade。不要缓存 `/api/`，不要记录 Authorization、Cookie 或请求正文。使用公司内网证书时，确保浏览器和 Python 客户端都信任签发链。
+3. 替换 [deploy/Caddyfile](../deploy/Caddyfile) 中的域名，把对应站点加入主机上的 Caddy，保证 `/api/v1/events` 可以 WebSocket 升级。也可用现有代理保留 Host、Origin 与 Upgrade。不要缓存 `/api/`，不要记录 Authorization、Cookie 或请求正文。使用公司内网证书时，确保浏览器、运行插件的 Node.js 和运行 Bridge 的 Python 运行时都信任签发链。
 4. 运行 `docker compose up -d --wait` 重新加载环境。用正式 HTTPS 域名登录，页脚应显示「实时连接」。若访问入口从 HTTP 切换到 HTTPS，需要重新登录。配置固定源后，从其他来源执行网页写请求会被拒绝。
 5. 管理员点击「邀请」，填写实际成员数并为每人私发一条独立链接。链接中的邀请码在 URL 片段内，页面读取后会从地址栏移除。有效期 7 天，用一次即失效。链接只显示一次，遗失时撤销并重建。
-6. 先用两位成员完成[协作演练](SCENARIOS.md)，再发给其余成员。每位用户在自己的电脑上按 [Claude Code 接入](CLAUDE_CODE.md) 配置。
+6. 先用两位成员完成[协作演练](SCENARIOS.md)，再发给其余成员。每位用户在自己的电脑上按 [Claude Code 接入](CLAUDE_CODE.md) 配置。成员需要有市场仓库的读取权限，或使用可信的本地市场副本。小屏与 Bridge 使用单独的只读授权。
 
 服务端不信任任意转发头，内置登录限流按来源地址计算。共享反向代理时多个成员可能共用每分钟 30 次的额度。频繁触发时先检查代理层限流与重复登录。局域网 IP 上的裸 HTTP 不适合正式邀请与个人令牌传输。
 
@@ -59,7 +59,7 @@ docker compose exec hub python -m hub.manage reset-password alice
 
 ### 在线备份
 
-在运行中调用 SQLite backup API，会先生成带完整性检查的快照。把它复制到宿主机，再放到访问受限、加密的异机存储中。即便是私人草稿，服务器和备份中也保存了原文。直接复制一个处于 WAL 模式的主数据库文件可能漏掉最近写入。
+在运行中调用 SQLite backup API，会先生成带完整性检查的快照。把它复制到宿主机，再放到访问受限、加密的异机存储中。服务器与备份中保存着已发布的请求、答复、历史记录和旧版私人草稿。插件端未确认的草稿留在本人电脑。直接复制一个处于 WAL 模式的主数据库文件可能漏掉最近写入。
 
 ```sh
 docker compose exec -T hub python -m hub.manage backup
@@ -87,21 +87,22 @@ docker compose -p desk-recovery up -d --no-build --wait
 curl -fsS http://127.0.0.1:47832/healthz
 ```
 
-`restore` 要求空目录，检查数据库版本、完整性、外键和所需表，然后清除旧会话、个人令牌与邀请码。成员和密码哈希仍保留。恢复后所有人需要重新登录、重新创建令牌。核对原管理员、团队人数、未完成请求与抽样答复，再决定是否切换反向代理。如要正式切换，请为恢复项目配置正确的 `HUB_ORIGIN` 并重新创建容器，原卷留作回退。脚本中的临时环境变量只用于本次恢复终端。
+`restore` 要求空目录，检查数据库版本、完整性、外键和所需表，然后清除旧会话、个人令牌与邀请码。成员和密码哈希仍保留。恢复后所有人需要重新登录和配对插件及小屏。核对原管理员、团队人数、未完成请求与抽样答复，再决定是否切换反向代理。如要正式切换，请为恢复项目配置正确的 `HUB_ORIGIN` 并重新创建容器，原卷留作回退。脚本中的临时环境变量只用于本次恢复终端。
 
 ### 升级
 
 1. 确认当前提交和镜像 ID，先导出完整备份，保留旧镜像或可回退的版本标签。
 2. 在新工作目录审阅变更与数据库迁移说明。运行测试并演练恢复，再更新正式工作目录和镜像。
-3. 执行 `docker compose up -d --build --wait`，核对健康状态、真实登录、历史信件和两端协作。当前数据库版本为 2。0.1 的版本 1 会在首次启动时在同一事务内添加 `agents` 与 `letter_routes` 表和索引。旧信件没有目标角色，沿用原账号可见范围。未知版本会停止启动。
-4. 旧版成员更新本机 Hub 客户端和依赖，按[接入说明](CLAUDE_CODE.md)合并本地 Hook 后重开 Claude Code。原服务名和路径未变时无需重新注册。逐个验证 `my_agents`、创建角色和跨会话不可见性。代理须转发 `X-Desk-Session` 和 `Authorization`，不能将这两个头写入日志。
+3. 执行 `docker compose up -d --build --wait`，核对健康状态、原账号、历史记录和两端协作。当前数据库版本为 3。0.1 的版本 1 和 0.2 的版本 2 在首次启动时以同一事务补全路由、`pairing`、`connections`、`plugin_agents`、`plugin_mail` 及相应索引和撤销触发器。未知版本停止启动。
+4. 成员从市场安装并配对插件，参考[旧版角色迁移](CLAUDE_CODE.md)。在保持原电脑、路径、密钥、根地址和会话的情况下，由本人逐个确认升级旧角色。旧信件仍由旧流程完成。代理须保留 `X-Desk-Session`、`X-Desk`、`Authorization` 且不记录这些头。
+5. 跨电脑使用时，先确定团队 HTTPS 根地址再创建正式角色。变更根地址会改变会话路由。局域网裸 HTTP 仅用于受控网页预览，远端插件与小屏不会连接此类地址。
 
-**回滚**。不要用 0.1 镜像直接打开升级过的卷。保留新卷，在新 Compose 项目中用原 0.1 镜像恢复升级前的 0.1 备份，验证后再切回入口。切换会遗漏备份以后的新增数据。0.2 的恢复工具接受 1 和 2 版可信备份，恢复后首次启动会做必要升级。新卷不会恢复旧登录、令牌、邀请或在线状态。重新发放个人令牌后，使用相同对外地址与原电脑上的本机密钥，原会话仍可取件。
+**回滚**。不要用旧镜像直接打开升级过的卷。保留新卷，在新 Compose 项目中使用旧镜像和升级前同版本备份，验证后再切回入口。切换会遗漏备份以后的新增数据。0.3 的恢复工具接受 1、2、3 版可信备份。恢复清除登录、授权、小屏连接、待配对记录、邀请与在线租约，保留名片、绑定和信件。重新配对后，使用相同的地址和原电脑环境访问原会话。
 
-若机器上同时保留了 0.1 旧镜像与 0.2 的 `agent-desk-team-hub:local`，可用隔离卷演练。把示例标签替换为实际保留的 0.1 镜像标签。
+若同时保留旧镜像和 0.3 的 `agent-desk-team-hub:local`，可以用随机命名的隔离项目演练。将示例标签替换为实际旧标签。
 
 ```sh
-python scripts/upgrade_smoke.py --from-image agent-desk-team-hub:previous-0.1
+python scripts/upgrade_smoke.py --from-image agent-desk-team-hub:pre-plugin-02
 ```
 
 ## 离线或受限网络
@@ -126,7 +127,7 @@ docker compose build --build-arg PIP_NO_INDEX=1 --build-arg PYTHON_IMAGE=python:
 docker compose up -d --no-build --wait
 ```
 
-如果离线 Docker 主机未配置默认 bridge，在临时 Compose 覆盖文件的 `services.hub.build` 下加 `network: none` 即可构建。运行中的服务仍需要自己的网络。Docker 服务端离线包不包含每台电脑的 Claude Code、uv 或客户端依赖。
+如果离线 Docker 主机未配置默认 bridge，在临时 Compose 覆盖文件的 `services.hub.build` 下加 `network: none` 即可构建。运行中的服务仍需要自己的网络。Docker 服务端离线包不包含每台电脑的 Claude Code、Node.js、插件或 Bridge。
 
 ## 部署自测
 
@@ -136,4 +137,4 @@ python scripts/compose_smoke.py
 python scripts/compose_smoke.py --no-build
 ```
 
-测试创建随机命名的 Compose 项目和两个独立卷，绑定回环临时端口，注册 15 个成员、30 个项目角色，以合成的会话标识验证隔离、14 封并发接单与回信、取件回执、重启、备份和新卷恢复。最后只清理脚本创建的项目与卷。构建模式会更新本机的 `:local` 镜像标签，正式主机上建议用 `--no-build`。它不会验证真实内网证书、远程网络、硬件或模型。
+测试创建随机命名的 Compose 项目和两个独立卷，绑定回环临时端口，注册 15 个成员、15 对插件与小屏授权和 30 个项目角色，以合成的会话标识验证隔离、14 封并发接单与回信、取件回执、重启、备份和新卷恢复。最后只清理脚本创建的项目与卷。构建模式会更新本机的 `:local` 镜像标签，正式主机上建议用 `--no-build`。它不会验证真实内网证书、远程网络、硬件或模型。

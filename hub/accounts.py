@@ -189,7 +189,9 @@ def tokens(request: Request):
         return [
             dict(r)
             for r in db.execute(
-                """SELECT id,label,created,expires FROM credentials WHERE member=?
+                """SELECT c.id,c.label,c.created,c.expires,coalesce(x.scope,'legacy') AS scope,
+                      x.parent,x.seen FROM credentials c LEFT JOIN connections x ON x.credential=c.id
+                      WHERE member=?
                AND kind='agent' AND expires>? ORDER BY created DESC""",
                 (user.id, now()),
             )

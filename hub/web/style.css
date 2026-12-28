@@ -603,6 +603,39 @@ aside,
     display: none;
   }
 }
+
+/* Pairing on a trusted browser. Keep command lines selectable on small screens. */
+.link-pane {
+  border: 1px solid var(--line);
+  padding: 16px;
+  background: #f6f1e8;
+  border-radius: 14px;
+}
+.link-intro, .desk-choice, .timeline > div {
+  display:flex; gap:12px; align-items:center;
+}
+.link-intro p {margin: 3px 0 0; font-size:14px}
+.link-pane summary {margin-top: 12px; font-weight:700}
+.link-pane .code-row { background:#fffdf8; border:1px solid #e8dfd3; min-width:0}
+.link-pane code {overflow-wrap:anywhere}
+.pair-form input[name=code] { text-transform:uppercase; letter-spacing:.18em; font-family:monospace; font-size:18px; }
+.pair-form input[name=code]::placeholder { letter-spacing:0; font-size:14px;}
+.pair-form .desk-choice { display:flex; flex-direction:row; align-items:flex-start; cursor:pointer; gap:10px }
+.desk-choice input {width:19px; min-width:19px; height:19px; margin:1px 0; accent-color:#ba4725;}
+.desk-choice small {display:block; margin-top:5px; line-height:1.6}
+.timeline { display:grid; gap:8px; padding:12px 16px; background:#f5f0e8; border-radius:10px;}
+.timeline > div { justify-content:space-between; font-size:14px;}
+.timeline span {color:var(--muted)}
+#templates .between { margin-top:24px; margin-bottom:12px;}
+#templates .between h2 {margin:0}
+#templates .templates button span {min-width:0}
+#templates .templates strong {display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+@media (max-width: 510px) {
+ .link-pane { padding:12px;}
+ .setup-list { padding-left:16px;}
+ .setup-list .code-row code {font-size:12px;}
+ .nav button { flex: 1; justify-content:center }
+}
 @media (max-width: 350px) {
   .device-top .open-desk {
     padding-inline: 4px;

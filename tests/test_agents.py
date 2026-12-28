@@ -216,7 +216,7 @@ def test_existing_mail_upgrade_backup_and_rollback(tmp_path, lab, people):
     upgraded.initialize()
     upgraded.initialize()
     with upgraded.connect() as copy:
-        assert copy.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert copy.execute("PRAGMA user_version").fetchone()[0] == 3
         assert copy.execute("SELECT count(*) FROM credentials").fetchone()[0] == 0
         assert copy.execute("SELECT id FROM letters").fetchone()[0] == draft["id"]
         assert copy.execute("SELECT count(*) FROM agents").fetchone()[0] == 0

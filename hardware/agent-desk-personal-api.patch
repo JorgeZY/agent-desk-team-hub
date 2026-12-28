@@ -1,0 +1,1301 @@
+diff --git a/README.en.md b/README.en.md
+index 7c4423e7a5814afc9c11d34af2c9dada251a409a..5565ddc9d456ebe03b39c2c6c651e321046282b5 100644
+--- a/README.en.md
++++ b/README.en.md
+@@ -6,6 +6,8 @@ Agent Desk is a small desk display for Codex and Claude Code. A local Windows br
+ 
+ ![Agent Desk desktop simulator preview](simulator/docs/preview.png)
+ 
++**Development preview** · [Claude Code personal API and Team Hub inbox](docs/team-hub.md). Pair the optional display through the `desk` plugin. Settings → Hub requires this branch's bridge and firmware reporting `TEAM=1`. The stable v0.5.2 package predates this feature.
++
+ **[Windows v0.5.2](https://github.com/JorgeZY/agent-buddy-esp32/releases/tag/windows-v0.5.2)**　[Download the Windows x64 bundle](https://github.com/JorgeZY/agent-buddy-esp32/releases/download/windows-v0.5.2/agent-desk-jc4827w543c-windows-x64.zip) · [SHA-256 checksums](https://github.com/JorgeZY/agent-buddy-esp32/releases/download/windows-v0.5.2/SHA256SUMS.txt). This release adds sound alerts for Codex and Claude. If you already use the v0.5.1 bridge, update only the display firmware. You can keep your hooks and status line settings.
+ 
+ **Update the display**　Extract the bundle, close the bridge and run `AgentDeskFlasher.exe`. The flasher starts with no firmware. Click **选择固件** to open the original bundle ZIP or the [firmware ZIP](https://github.com/JorgeZY/agent-buddy-esp32/releases/download/windows-v0.5.2/agent-desk-jc4827w543c-firmware.zip). For a display with the same partition layout, choose **应用升级**, check the device and confirm the backup and upgrade. The [standalone flasher](https://github.com/JorgeZY/agent-buddy-esp32/releases/download/windows-v0.5.2/AgentDeskFlasher.exe) also supports manual BIN, ZIP and JSON imports and custom addresses. [Flashing, backups and recovery](docs/flasher-windows.md)
+diff --git a/README.md b/README.md
+index d81a1ab191313d440d7537af5cabb55f0b822a8c..b43e7f6cd9d0e8c245852af214f8774dbe0599ae 100644
+--- a/README.md
++++ b/README.md
+@@ -6,6 +6,8 @@ Agent Desk 是给 Codex 和 Claude Code 用的桌面状态屏。Windows 上的
+ 
+ ![Agent Desk 桌面模拟器预览](simulator/docs/preview.png)
+ 
++**开发版 · [Claude Code 个人 API 与 Team Hub 小镇信箱](docs/team-hub.md)**。安装 `desk` 插件并勾选连接小屏后，本机 Bridge 可以同步个人待办。硬件入口在「设置 → Hub」。此功能需要本分支的 Bridge 和支持 `TEAM=1` 的固件。下方 v0.5.2 发布包仍是稳定版。
++
+ **[Windows v0.5.2](https://github.com/JorgeZY/agent-buddy-esp32/releases/tag/windows-v0.5.2)**　[下载 Windows x64 整合包](https://github.com/JorgeZY/agent-buddy-esp32/releases/download/windows-v0.5.2/agent-desk-jc4827w543c-windows-x64.zip) · [SHA-256 校验清单](https://github.com/JorgeZY/agent-buddy-esp32/releases/download/windows-v0.5.2/SHA256SUMS.txt)。本版增加 Codex 和 Claude 声音提醒。已使用 v0.5.1 桥接时，只需更新屏幕固件，原有钩子和状态栏配置可保留。
+ 
+ **更新屏幕**　完整解压整合包，退出旧桥接，启动根目录的 `AgentDeskFlasher.exe`。刷写工具不内置固件。点「选择固件」打开下载的整合包原 ZIP 或[独立固件 ZIP](https://github.com/JorgeZY/agent-buddy-esp32/releases/download/windows-v0.5.2/agent-desk-jc4827w543c-firmware.zip)。已有相同分区布局的屏幕选「应用升级」，检测设备后再备份并升级。[单文件刷写工具](https://github.com/JorgeZY/agent-buddy-esp32/releases/download/windows-v0.5.2/AgentDeskFlasher.exe) 也支持手动导入 BIN、ZIP、JSON 和自定义写入地址。[刷写、备份与恢复](docs/flasher-windows.md)
+diff --git a/agent_desk_device/agent_desk_device.ino b/agent_desk_device/agent_desk_device.ino
+index 4ea86d8a4ed1a6128fa6ec5aab7ae1e2ea06dcc3..d4f32d831461015d1e953b5dae51eb598cc38bea 100644
+--- a/agent_desk_device/agent_desk_device.ino
++++ b/agent_desk_device/agent_desk_device.ino
+@@ -337,7 +337,7 @@ void printStatus() {
+                 ui ? agent_ui_idle_seconds(ui) : 0U,
+                 panelGammaEnabled ? AGENT_PANEL_GAMMA_X100 : 100U, ui && touchReady ? " INTERACTION=1" : "");
+   // Keep DESK/1 under the 512-byte limit of existing bridges.
+-  Serial.printf(" FW=0.5.2 RADAR=%s RADAR_AUTO=%u RADAR_TARGETS=%u AWAY=%u SPK=%u\n",
++  Serial.printf(" TEAM=1 FW=0.5.3-dev RADAR=%s RADAR_AUTO=%u RADAR_TARGETS=%u AWAY=%u SPK=%u\n",
+                 RadarStates[radar.presence], (unsigned)(ui && agent_ui_radar_auto(ui)),
+                 (unsigned)radar.targets, (unsigned)(ui && agent_ui_page(ui) == DESK_AWAY),
+                 (unsigned)(speakerError() == ESP_OK));
+diff --git a/bridge/desk_bridge.py b/bridge/desk_bridge.py
+index e449ff8fb865a16bc482b79a49caaced335f4876..7c884ba1d40e1a2878661bc57c5df1b749b79463 100644
+--- a/bridge/desk_bridge.py
++++ b/bridge/desk_bridge.py
+@@ -28,6 +28,7 @@ from claude_names import ClaudeSessionNames
+ from codex_desk import CodexSessionNames, codex_sessions_dir, follow_recent
+ from desk_daily import DailyCompletions, follow_completions
+ from desk_detail import display_preview
++from desk_personal import PersonalDesk
+ from desk_studio import ClaudeStudio, WORKER_EVENTS, WORKER_LIMIT, percentage
+ from desk_hook import CLAUDE_EVENTS, CODEX_STALE_EVENT, LOG_TOOLS, accepts_event, limited
+ from desk_interaction import (APPROVAL_TOOLS, INTERACTION_BODY_BYTES, MAC, REQUEST_ID, ClaudeCompletions, DeskInteractions,
+@@ -277,6 +278,7 @@ class DeskStore:
+                  tool_timeout=TOOL_TIMEOUT):
+         self.clock = clock
+         self.event_timeout = event_timeout
++        self.personal = PersonalDesk(clock=clock)
+         self.tool_timeout = tool_timeout
+         self.lock = threading.RLock()
+         self.slots = [None] * CARD_COUNT
+@@ -695,7 +697,11 @@ class DeskStore:
+             value["token_history"] = token_history
+         if len(records) > CARD_COUNT:
+             value["overflow_sessions"] = records[CARD_COUNT:]
+-        return limit_tool_history(value, USB_LINE_BYTES)
++        snapshot = limit_tool_history(value, USB_LINE_BYTES)
++        _, team = self.personal.snapshot()
++        if team and len(usb_json(snapshot)) + len(usb_json(team)) + 10 <= USB_LINE_BYTES:
++            snapshot["team"] = team
++        return snapshot
+ 
+     def disconnect(self):
+         with self.lock:
+@@ -812,6 +818,8 @@ class DeskHandler(BaseHTTPRequestHandler):
+             self.reply(403); return
+         if self.path == "/status":
+             value = self.server.store.snapshot()
++        elif self.path == "/api/v1/personal":
++            value = self.server.store.personal.summary(self.server.store, self.server.device)
+         elif self.path == "/diagnostics":
+             value = self.server.store.diagnostics()
+             value["usb"] = self.server.device.diagnostics() if self.server.device else None
+@@ -1118,6 +1126,13 @@ class DeskDevice:
+             else:
+                 self.interactions.disconnect()
+             capabilities = self.report[1].split()
++            entries = self.interactions.display_entries() if supports_interactions else []
++            # The screen is optional. Never trade a permission prompt, local
++            # event history or a recovery frame for a remote inbox preview.
++            if "team" in snapshot and ("TEAM=1" not in capabilities or not self.status()
++                                       or self.recovering or entries):
++                snapshot = snapshot.copy()
++                snapshot.pop("team")
+             if "token_history" in snapshot and "MODEL_TOKEN_HISTORY=1" not in capabilities:
+                 snapshot = snapshot.copy()
+                 snapshot.pop("token_history")
+@@ -1134,7 +1149,6 @@ class DeskDevice:
+                         snapshot.pop("overflow_sessions")
+             if self.recovering:
+                 snapshot = status_frame(snapshot)
+-            entries = self.interactions.display_entries() if supports_interactions else []
+             if entries:
+                 snapshot = limit_tool_history(snapshot, USB_LINE_BYTES - len(usb_json(entries)) - len(b',"interactions":'))
+             frame = usb_json(snapshot) + b"\n"
+@@ -1210,7 +1224,8 @@ def main(argv=None):
+                         help="Merge only the current user's Claude Code hooks, including USB interaction")
+     p.add_argument("--simulator", type=Path, help="Run desktop renderer as a managed child")
+     p.add_argument("--serial-port", help="Send live status over USB to an Agent Desk device, e.g. COM3")
+-    p.add_argument("--codex-auto", action="store_true", help="Track recent local interactive Codex sessions")
++    p.add_argument("--codex-auto", action=argparse.BooleanOptionalAction, default=False,
++                   help="Track recent local interactive Codex sessions (use --no-codex-auto for Claude only)")
+     p.add_argument("--duration", type=float, default=0, help="Optional bridge run time for smoke tests")
+     args = p.parse_args(argv)
+     if not 1 <= args.port <= 65535 or not 10 <= args.event_timeout <= 86400 or not 0 <= args.tool_timeout <= 86400:
+@@ -1260,6 +1275,9 @@ def main(argv=None):
+     child = None
+     codex_watcher = None
+     watcher_stop = threading.Event()
++    personal_watcher = threading.Thread(target=store.personal.follow, args=(watcher_stop,),
++                                        name="personal-desk", daemon=True)
++    personal_watcher.start()
+     codex_root = codex_sessions_dir() if args.codex_auto else None
+     history_watcher = threading.Thread(target=follow_completions,
+                                       args=(codex_root,
+@@ -1304,6 +1322,7 @@ def main(argv=None):
+         pass
+     finally:
+         watcher_stop.set()
++        personal_watcher.join(timeout=1)
+         history_watcher.join(timeout=3)
+         names_watcher.join(timeout=3)
+         if codex_watcher:
+diff --git a/bridge/desk_personal.py b/bridge/desk_personal.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a4b39b96b67b2ccb765f81bf11440241367ae3fc
+--- /dev/null
++++ b/bridge/desk_personal.py
+@@ -0,0 +1,172 @@
++"""Local, read-only Agent Desk API and optional Team Hub display link.
++
++A separate worker owns all file/network I/O. USB, Claude hooks and the local HTTP
++handler only see a bounded immutable projection. An unplugged Desk is optional.
++"""
++from http.client import HTTPConnection, HTTPSConnection, HTTPException
++import json
++import os
++from pathlib import Path
++import re
++import threading
++import time
++from urllib.parse import urlsplit
++
++MAX_BYTES = 2048
++POLL_SECONDS = 10
++STALE_SECONDS = 25
++KINDS = ("send", "accept", "reply", "review")
++
++# Six half-width sprites mirrored as in Team Hub web/sprites.js.
++# Each entry is sixteen rows, with eight hexadecimal pixels per row.
++BASES = {
++    "fox": "0010000000110000001511110014555500155445011555550155115501571877017f777100177717000111110014455500145177001771770001441100011100",
++    "raccoon": "0000011100011aaa001182220122255501222227011211171a1181171a111117011777710017771700011111001aa999001a2177001771770001221100011100",
++    "chick": "000001100000166100011166001666660166666601111111117188171171181701777717011117740017777400011111001ddcc7001761770017711100014400",
++    "mint": "00000010000011910001a9910011aa1100199999011999990191111911c188191a91111901af77710017777100011111001445570019a177001771110001aa10",
++    "snow": "001000000011000000181111001f888800188ff8011888880188118801871877017f77710017771700011111001ff888001f8177001771770001ff1100011100",
++    "panda": "0000011100011ddd001188880188888801888887011811171d1181171d111117011777710017771700011111001ddeee001d8177001771770001881100011100",
++}
++
++
++def sprite(value):
++    if not isinstance(value, str):
++        raise ValueError("pixel type")
++    if value in BASES:
++        half = BASES[value]
++        return "".join(half[i:i+8] + half[i:i+8][::-1] for i in range(0, 128, 8))
++    if not re.fullmatch("[0-9a-f]{256}", value) or not value.strip("0"):
++        raise ValueError("invalid pixel grid")
++    return value
++
++
++def label(value):
++    if (not isinstance(value, str) or not 1 <= len(value) <= 10 or
++            re.search(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]", value)):
++        raise ValueError("invalid team label")
++    return value
++
++
++def projection(data):
++    """Rebuild the USB object from a small white list. No text of tasks or commands."""
++    team = data["team"]
++    pending, items = team["pending"], team["slots"]
++    if (type(team.get("v")) is not int or team["v"] != 1 or type(pending) is not int or
++            not 0 <= pending <= 9999 or not isinstance(items, list) or len(items) != min(pending, 3)):
++        raise ValueError("invalid team frame")
++    slots = []
++    for item in items:
++        if item["kind"] not in KINDS:
++            raise ValueError("invalid team kind")
++        slot = {"kind": item["kind"], "peer": label(item["peer"]), "avatar": sprite(item["avatar"])}
++        if "agent" in item:
++            slot["agent"] = label(item["agent"])
++        slots.append(slot)
++    return {"v": 1, "pending": pending, "slots": slots}
++
++
++class Revoked(Exception):
++    pass
++
++
++def fetch(url, token):
++    parts = urlsplit(url)
++    loopback = parts.hostname in ("127.0.0.1", "localhost", "::1")
++    if (not parts.hostname or parts.username is not None or parts.password is not None
++            or parts.path not in ("", "/") or parts.fragment or parts.query or "\\" in url
++            or re.search(r"\s", url) or not re.fullmatch(r"screen_[a-zA-Z0-9_-]{43}", token)
++            or not (parts.scheme == "https" or (parts.scheme == "http" and loopback))):
++        raise ValueError("invalid personal connection")
++    cls = HTTPSConnection if parts.scheme == "https" else HTTPConnection
++    client = cls(parts.hostname, parts.port, timeout=3)
++    try:
++        # No redirects, no application proxy, no local session data in either direction.
++        client.request("GET", "/api/v1/desk", headers={"Authorization": "Bearer " + token})
++        response = client.getresponse()
++        if response.status in (401, 403):
++            raise Revoked()
++        if response.status != 200 or response.getheader("Content-Type", "").split(";")[0] != "application/json":
++            raise ValueError("unexpected desk response")
++        raw = response.read(MAX_BYTES + 1)
++        if len(raw) > MAX_BYTES:
++            raise ValueError("oversized desk response")
++        return projection(json.loads(raw))
++    finally:
++        client.close()
++
++
++class PersonalDesk:
++    """Polling and credential reload run on the worker. No disk or network on snapshot()."""
++    def __init__(self, path=None, clock=time.monotonic, request=fetch):
++        root = Path(os.environ.get("TEAM_HUB_HOME") or Path.home() / ".agent-desk")
++        self.path = path or root / "desk-link.json"
++        self._lock = threading.Lock()
++        self._clock = clock
++        self._request = request
++        self._state, self._team, self._at = "unpaired", None, 0
++        self._source = None
++        self._next, self._delay = 0, 2
++
++    def _set(self, state, team=None):
++        with self._lock:
++            self._state, self._team, self._at = state, team, self._clock()
++
++    def snapshot(self):
++        with self._lock:
++            if self._state == "ready" and self._clock() - self._at > STALE_SECONDS:
++                return "offline", None
++            return self._state, self._team
++
++    def poll(self):
++        try:
++            if not self.path.exists():
++                self._source = None
++                self._set("unpaired")
++                return
++            with self.path.open("rb") as stream:
++                raw = stream.read(4097)
++            if raw != self._source:
++                self._source = raw
++                self._delay, self._next = 2, 0
++                self._set("offline")
++            if self._clock() < self._next:
++                return
++            if len(raw) > 4096:
++                raise ValueError("invalid configuration size")
++            config = json.loads(raw)
++            if set(config) != {"url", "token"}:
++                raise ValueError("unknown keys")
++            team = self._request(config["url"], config["token"])
++            # Do not display an in-flight response after unlink or a change of account.
++            with self.path.open("rb") as stream:
++                if stream.read(4097) != raw:
++                    self._set("offline")
++                    self._next = 0
++                    return
++            self._set("ready", team)
++            self._delay = 2
++            self._next = self._clock() + POLL_SECONDS
++        except Revoked:
++            self._set("revoked")
++            self._next = float("inf")  # wait for a different credential
++        except (OSError, HTTPException, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
++            self._set("offline")
++            self._next = self._clock() + self._delay
++            self._delay = min(60, self._delay * 2)
++
++    def follow(self, stop):
++        while not stop.is_set():
++            self.poll()
++            stop.wait(1)
++        self._set("unpaired")
++
++    def summary(self, store, device):
++        state, team = self.snapshot()
++        with store.lock:
++            active = [s for s in store.slots if s and s["agent"] == "claude" and
++                      s["connected"] and not s.get("demo")]
++            counts = {"online": len(active), "waiting": sum(s["state"] == "waiting" for s in active)}
++        report = device.status() if device else None
++        fields = report["status"].split() if report else ()
++        return {"v": 1, "claude": counts, "usb": {"live": "LIVE=1" in fields, "team": "TEAM=1" in fields},
++                "team": {"state": state, "pending": team["pending"] if team else 0}}
+diff --git a/bridge/test_desk_personal.py b/bridge/test_desk_personal.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9422015bdce5a2cb709f0f1c2b46f15c8af6f47b
+--- /dev/null
++++ b/bridge/test_desk_personal.py
+@@ -0,0 +1,145 @@
++"""Private, loopback-only Desk projection, privacy, retry and USB negotiation."""
++from http.client import HTTPConnection
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++import json
++from pathlib import Path
++import tempfile
++import threading
++import unittest
++from unittest.mock import Mock, patch
++
++from desk_bridge import DeskDevice, DeskServer, DeskStore
++from desk_hook import sanitize_event
++from desk_personal import PersonalDesk, Revoked, fetch, projection
++
++TOKEN = "screen_" + "t" * 43
++PAYLOAD = {"team": {"v": 1, "pending": 1, "owner": {"agent": "private-owner"},
++                    "slots": [{"kind": "reply", "peer": "甲", "agent": "订单",
++                               "avatar": "fox", "answer": "private-answer"}]}}
++
++
++class Endpoint(BaseHTTPRequestHandler):
++    def log_message(self, *args):
++        pass
++
++    def do_GET(self):
++        self.server.calls.append((self.path, self.headers.get("Authorization")))
++        self.send_response(self.server.code)
++        self.send_header("Content-Type", "application/json")
++        self.send_header("Location", "/danger")
++        self.end_headers()
++        self.wfile.write(json.dumps(PAYLOAD).encode())
++
++
++class PersonalTests(unittest.TestCase):
++    def test_worker_endpoint_rejects_redirect_and_wrong_credentials(self):
++        with ThreadingHTTPServer(("127.0.0.1", 0), Endpoint) as hub:
++            hub.calls, hub.code = [], 200
++            thread = threading.Thread(target=hub.serve_forever, daemon=True)
++            thread.start()
++            try:
++                origin = f"http://127.0.0.1:{hub.server_port}"
++                for url, token in ((origin + "/other", TOKEN), ("http://10.0.0.1", TOKEN),
++                                   (origin, "plug_" + "a" * 43), (origin + "?a=1", TOKEN)):
++                    with self.assertRaises(ValueError):
++                        fetch(url, token)
++                self.assertFalse(hub.calls)
++                self.assertEqual(fetch(origin, TOKEN)["pending"], 1)
++                hub.code = 302
++                with self.assertRaises(ValueError):
++                    fetch(origin, TOKEN)
++                hub.code = 401
++                with self.assertRaises(Revoked):
++                    fetch(origin, TOKEN)
++                self.assertEqual(hub.calls, [("/api/v1/desk", "Bearer " + TOKEN)] * 3)
++            finally:
++                hub.shutdown()
++                thread.join(timeout=2)
++
++    def test_offline_stale_revocation_and_unpair(self):
++        with tempfile.TemporaryDirectory() as folder:
++            link = Path(folder) / "desk-link.json"
++            clock = Mock(return_value=100)
++            frame = projection(PAYLOAD)
++            request = Mock(side_effect=[frame, OSError(), frame, Revoked(), frame])
++            client = PersonalDesk(link, clock, request)
++            client.poll()
++            self.assertEqual(client.snapshot(), ("unpaired", None))
++            request.assert_not_called()
++            link.write_text(json.dumps({"url": "http://127.0.0.1", "token": TOKEN}))
++            client.poll()
++            self.assertEqual(client.snapshot(), ("ready", frame))
++            clock.return_value = 130
++            self.assertEqual(client.snapshot(), ("offline", None))
++            client.poll()
++            self.assertEqual(client.snapshot(), ("offline", None))
++            clock.return_value = 132
++            client.poll()
++            self.assertEqual(client.snapshot(), ("ready", frame))
++            clock.return_value = 145
++            client.poll()
++            self.assertEqual(client.snapshot(), ("revoked", None))
++            clock.return_value = 99999
++            client.poll()
++            self.assertEqual(request.call_count, 4)
++            link.write_text(json.dumps({"url": "http://127.0.0.1", "token": TOKEN[:-1]+"u"}))
++            client.poll()
++            self.assertEqual(client.snapshot(), ("ready", frame))
++            link.unlink()
++            client.poll()
++            self.assertEqual(client.snapshot(), ("unpaired", None))
++
++    def test_personal_endpoint_never_returns_session_or_mail_content(self):
++        store = DeskStore()
++        for provider in ("claude", "codex"):
++            store.handle(sanitize_event({"hook_event_name": "SessionStart",
++                                         "session_id": "private-session", "cwd": "/private"}, provider))
++        store.personal._set("ready", projection(PAYLOAD))
++        with DeskServer(("127.0.0.1", 0), store) as bridge:
++            thread = threading.Thread(target=bridge.serve_forever, daemon=True)
++            thread.start()
++            try:
++                def read(**headers):
++                    c = HTTPConnection("127.0.0.1", bridge.server_port, timeout=2)
++                    try:
++                        c.request("GET", "/api/v1/personal", headers=headers)
++                        response = c.getresponse()
++                        return response.status, response.read()
++                    finally:
++                        c.close()
++                self.assertEqual(read(Origin="http://untrusted.test")[0], 403)
++                self.assertEqual(read(Host="untrusted.test")[0], 403)
++                code, data = read()
++                self.assertEqual(code, 200)
++                self.assertEqual(json.loads(data), {"v": 1, "claude": {"online": 1, "waiting": 0},
++                    "usb": {"live": False, "team": False}, "team": {"state": "ready", "pending": 1}})
++            finally:
++                bridge.shutdown()
++                thread.join(timeout=2)
++
++    def test_strict_filter_and_usb_capability(self):
++        store = DeskStore()
++        self.assertNotIn("team", store.snapshot())
++        for kind, peer in [("accept", "oops\n"), ("publish", "a"), ("reply", "x"*11)]:
++            item = {"kind": kind, "avatar": "panda", "peer": peer}
++            with self.assertRaises(ValueError):
++                projection({"team": {"pending": 1, "v": 1, "slots": [item]}})
++        for avatar in ("raccoon", "fox", "chick", "panda", "mint", "snow", "3f"*128):
++            slot = {"kind": "review", "avatar": avatar, "peer": "甲"}
++            self.assertEqual(len(projection({"team": {"v": 1, "pending": 1,
++                "slots": [slot]}})["slots"][0]["avatar"]), 256)
++        store.personal._set("ready", projection(PAYLOAD))
++        data = store.snapshot()
++        self.assertNotIn("private", str(data))
++        for capability in (b"TEAM=1", b"TEAM=0", b"", b"TEAM=12"):
++            desk = DeskDevice("mock")
++            desk.link = Mock(is_open=True)
++            desk.link.read_all.return_value = b"DESK/1 PSRAM=1 LIVE=1 " + capability + b"\n"
++            desk.link.write.side_effect = len
++            with patch("desk_bridge.time.sleep"):
++                desk.publish(data)
++            encoded = b"".join(call.args[0] for call in desk.link.write.call_args_list)
++            msg = json.loads(encoded.splitlines()[0])
++            self.assertEqual("team" in msg, capability == b"TEAM=1")
++            self.assertNotIn("interactions", msg)
++        self.assertIn("team", data)
+diff --git a/docs/bridge-windows.md b/docs/bridge-windows.md
+index 7ebe3ea6a5dce61ed0234fd9af679ca4f26de2bf..cdd144a3927e935c6f2798f23450709e2ed5afb2 100644
+--- a/docs/bridge-windows.md
++++ b/docs/bridge-windows.md
+@@ -1,4 +1,6 @@
+-# Windows Agent Desk 桥接包 v0.5.2
++# Windows Agent Desk 桥接包
++
++开发版支持 [Team Hub 个人 API](team-hub.md)。只用 Claude Code 时可执行 `AgentDeskBridge.exe --no-codex-auto --serial-port COM3`，将 COM3 换为实际串口。仅查看待办时无需安装本机状态钩子。下方双击流程仍保留原有本地功能。
+ 
+ 这个 Windows x64 便携包自带 Python 运行环境，把本机 Codex 和 Claude Code 会话状态通过 USB 发送到 JC4827W543C。请先准备已刷入 Agent Desk 固件的设备、USB 数据线，以及平时使用的 Codex 或 Claude Code。桌面预览见[模拟器文档](../simulator/README.md)，设备固件见[真机接入说明](claude-code-live.md#jc4827w543c-真机)。
+ 
+diff --git a/docs/images/team-hub.png b/docs/images/team-hub.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..163ff28a48170fa731e192c1cd15da2472504fe9
+GIT binary patch
+literal 16605
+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
+NBcUi>CHnQp{{sq2B^3Yw
+
+literal 0
+HcmV?d00001
+
+diff --git a/docs/team-hub.md b/docs/team-hub.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..f15db7c8fa74ad7b792815d8947e1123502c3110
+--- /dev/null
++++ b/docs/team-hub.md
+@@ -0,0 +1,47 @@
++# Agent Desk 个人 API 与小镇信箱
++
++本分支为 JC4827W543C 提供一个只读信箱。每个人的电脑运行一份 Bridge 和各自的 Claude Code。电脑负责联网，ESP32 仍用 USB，不保存团队地址和令牌。一个人的多个项目角色共用一台设备，任务的接单、取件和答复仍由绑定的 Claude Code 会话处理。
++
++![LVGL 模拟器，三个合成待办](images/team-hub.png)
++
++## 接入步骤
++
++1. 在团队的 [Team Hub](https://github.com/JorgeZY/agent-desk-team-hub) 创建账号，准备 Node.js 20+ 和可读取该私有仓库的 Git 凭据。使用支持 `UserPromptExpansion`、`PostToolUse` 和插件 Hook 的 Claude Code。下列命令在 Claude Code 中逐行输入，地址换成实际 HTTPS 根地址。本机演示可换为 `http://127.0.0.1:47830`。
++
++```text
++/plugin marketplace add JorgeZY/agent-desk-team-hub
++/plugin install desk@agent-desk
++/reload-plugins
++/desk:connect https://desk.example.org
++```
++
++2. 登录同一个小镇，在「连接插件」输入本人刚生成的 8 位码，勾选「同时连接我的 Agent Desk」，确认后回原电脑输入 `/desk:connect`。已配对但未勾选时，使用 `/desk:disconnect` 后重新配对。
++3. 退出旧 Bridge，再启动这版 Bridge。若只需要信箱，以下命令不改动 Claude 设置，省略 `--serial-port COM3` 可只测本机 API。使用真实设备时把 COM3 换成实际串口。原有状态、审批功能需要另行选择安装本机 Claude 钩子，命令为 `.\AgentDeskBridge.exe --install-claude-hooks`，完成后重启 Claude Code。一次只运行一个共享 Bridge。
++
++```powershell
++.\AgentDeskBridge.exe --no-codex-auto --serial-port COM3
++```
++
++4. 输入 `/desk:device`，查看 Bridge、USB、固件能力和同步状态。打开设备「设置 → Hub」。待办出现时设置旁会显示小圆点。显示最多三项，包含当前阶段、角色头像、简称与协作人。回到对应的原项目会话使用 `/desk:inbox`。旧固件可继续显示原有会话，需支持 `TEAM=1` 才显示团队内容。
++5. 在小镇「连接插件」可以单独断开小屏，或者通过 `/desk:disconnect` 撤销整台电脑的插件和小屏连接。离线断开后，到网页登录并撤销残留授权。
++
++## 个人 API
++
++`GET http://127.0.0.1:47824/api/v1/personal` 仅允许本机请求，沿用 Bridge 的 Host 和浏览器来源检查。信任同一电脑上的进程，不要把 Bridge 监听端口转发到局域网。自定义端口时用 Bridge 的 `--port` 参数并在启动 Claude 前设置同值的 `AGENT_DESK_PORT`。
++
++```json
++{"v":1,"claude":{"online":2,"waiting":1},"usb":{"live":true,"team":true},"team":{"state":"ready","pending":3}}
++```
++
++- `claude` 只汇总本机在线及等待的 Claude 记录。正文、路径、会话标识与全量快照均不返回。
++- `usb.live` 和 `usb.team` 分别来自设备报告的 `LIVE=1` 和 `TEAM=1`。`team.state` 为 `ready` 仅表示 Bridge 已从 Hub 获取摘要，USB 可能仍未连接。
++- `unpaired` 表示未连接小屏。`offline` 表示配置或网络异常，`revoked` 表示授权到期或被撤销。只有 `ready` 状态下的待办数可用。
++
++## 开发与故障边界
++
++- `bridge/desk_personal.py` 在独立线程读取 `~/.agent-desk/desk-link.json`，可用 `TEAM_HUB_HOME` 同时指定插件与 Bridge 的数据目录。只读小屏凭据独立于个人插件。请保护此文件和本机快照，不要提交、分享或同步到公共目录。
++- 每 10 秒直连 Hub 的 `GET /api/v1/desk`，最多读取 2048 字节。HTTP 只允许本机，远端需要受信任的 HTTPS。禁用重定向。请求失败退避 2–60 秒，失联或数据太旧就清除团队内容。401 或 403 会停止请求，直到重新配对。读取状态、写 USB 和处理本地钩子不等待 Hub。
++- Bridge 只向 USB 传 `team.v`、`pending` 和最多三项 `slots`，每项仅有 `kind`、`peer`、`avatar` 及可选 `agent`。头像先还原成 256 个十六进制像素。设备将两像素压入每个字节。恢复期间、有本地交互、帧空间不足或旧固件时让出这块空间。团队待办不会触发本机工具授权。
++- `simulator/src/demo_source.c`、`live_source.c` 解析和清理可选帧，`desk_views.c` 渲染。`agent_desk_device/agent_desk_device.ino` 声明设备能力。模拟器带 `--live-file <快照路径> --hub` 即可查看。未连接时也能验证空状态。
++- 从源码检查可用 `python -m unittest discover -s bridge` 和 `ctest --test-dir simulator/build --output-on-failure`。Windows 打包用 `.\tools\build-agent-desk-bridge.ps1 -OutputSubfolder team-hub-preview`。固件用 `.\tools\build-agent-desk-device.ps1` 编译。编译、模拟器截图及模拟串口测试不能代替真机验收。
++- 真机验收应核对 USB 能力、设置入口、三张头像、断网或撤销后的清空、拔插重连，以及本地权限请求优先级。此版本仍为开发预览，未自动刷写。
+diff --git a/simulator/README.md b/simulator/README.md
+index 18d8691ca135bb1f98b19fbcbdd39b3473ddf9c5..0a6cee27f053e6b722a45f79271f724e2bc9268c 100644
+--- a/simulator/README.md
++++ b/simulator/README.md
+@@ -6,6 +6,8 @@
+ 
+ ![LVGL 原始分辨率预览](docs/preview.png)
+ 
++在实时模式下可用 `--hub` 直接查看「设置 → Hub」中的个人信箱。快照来自同一台电脑的 Bridge。详见 [Team Hub 接入与测试](../docs/team-hub.md)。此页独立于原有的本机会话街景。
++
+ 主卡片左侧展示像素角色，右侧显示会话名、状态、本轮耗时和动作摘要。未命名时显示项目名。断线时，计时区标注「断线前耗时」。
+ 
+ 默认演示在顶栏显示「模拟中」。第一个会话可查看 Codex 压缩前后的上下文比例。第二个会话「界面布局」模拟 Claude 日志，点主卡进度条，把 `1m` 切到 `200k`，可看到同一笔 `70.2k` 输入从 `7%` 变成 `35%`。点「详情 → 工具记录」选择一次调用。第三个会话可查看尚未收到采样时的提示。开启自动播放或按数字键更换状态时，演示命令和工具记录会一起更新。
+diff --git a/simulator/src/agent_model.h b/simulator/src/agent_model.h
+index 69f16f8d2f57d015ea75cd710a42b189297a2eca..e56ddcf77966f34ec80633be1266714702f50ad8 100644
+--- a/simulator/src/agent_model.h
++++ b/simulator/src/agent_model.h
+@@ -130,6 +130,22 @@ typedef struct {
+     agent_interaction_question_t questions[AGENT_INTERACTION_QUESTION_LIMIT];
+ } agent_interaction_t;
+ 
++/* Personal Hub data is presentation only. No letter, route or approval IDs. */
++#define AGENT_HUB_SLOTS 3
++typedef enum { HUB_SEND, HUB_ACCEPT, HUB_REPLY, HUB_REVIEW } agent_hub_kind_t;
++typedef struct {
++    char peer[41], role[41];
++    uint8_t avatar[128]; /* two palette indices per byte, high nibble first */
++    agent_hub_kind_t kind;
++} agent_hub_slot_t;
++
++typedef struct {
++    bool available;
++    uint16_t pending;
++    uint8_t count;
++    agent_hub_slot_t slots[AGENT_HUB_SLOTS];
++} agent_hub_t;
++
+ typedef struct {
+     agent_session_t sessions[AGENT_SESSION_LIMIT];
+     size_t session_count;
+@@ -138,6 +154,7 @@ typedef struct {
+     agent_daily_completed_t daily_completed;
+     agent_daily_tokens_t daily_tokens;
+     agent_token_history_t token_history;
++    agent_hub_t hub;
+     size_t interaction_count;
+     agent_interaction_t interactions[AGENT_INTERACTION_LIMIT];
+ } agent_model_t;
+diff --git a/simulator/src/agent_ui.c b/simulator/src/agent_ui.c
+index b39cf922ffb41a12604f9093e4ca5b2a96cd3c21..5ead52a8570a5d2a841d18ec0f1ee336d305b12c 100644
+--- a/simulator/src/agent_ui.c
++++ b/simulator/src/agent_ui.c
+@@ -286,6 +286,8 @@ struct agent_ui {
+     agent_past_tool_t displayed_previous[AGENT_PAST_TOOL_LIMIT];
+     lv_obj_t *modal_close, *modal_close_text;
+     lv_obj_t *settings_button, *settings_icon;
++    lv_obj_t *hub_dot;
++    ui_button_t hub_entry;
+     lv_obj_t *settings, *settings_title, *settings_mark, *settings_menu, *theme_page;
+     lv_obj_t *settings_back, *settings_back_text, *settings_back_arrow;
+     ui_button_t settings_tiles[SETTING_COUNT];
+@@ -818,6 +820,10 @@ static void apply_theme(agent_ui_t *ui, const agent_theme_t *theme)
+     set_style_color(ui->settings_back, LV_STYLE_BG_COLOR, pressed, LV_STATE_PRESSED);
+     set_color(ui->settings_back_text, theme->text);
+     set_color(ui->settings_back_arrow, accent);
++    set_bg(ui->hub_entry.body, theme->panel);
++    border(ui->hub_entry.body, theme->edge);
++    set_color(ui->hub_entry.text, theme->text);
++    set_style_color(ui->hub_entry.body, LV_STYLE_BG_COLOR, pressed, LV_STATE_PRESSED);
+     static const uint32_t colors[] = {0x55CFBD, 0x8B9CFF, 0xFDA861};
+     for (int i = 0; i < SETTING_COUNT; ++i) {
+         ui_button_t *tile = &ui->settings_tiles[i];
+@@ -1013,6 +1019,8 @@ static void on_open(lv_event_t *event)
+ }
+ 
+ void agent_ui_open_street(agent_ui_t *ui) { open_view(ui, DESK_CITY); }
++void agent_ui_open_hub(agent_ui_t *ui) { open_view(ui, DESK_HUB); }
++static void on_hub(lv_event_t *event) { agent_ui_open_hub(lv_event_get_user_data(event)); }
+ static void on_city(lv_event_t *event) { agent_ui_open_street(lv_event_get_user_data(event)); }
+ 
+ static void on_away(lv_event_t *event)
+@@ -2734,6 +2742,7 @@ static void settings_page(agent_ui_t *ui, lv_obj_t *page)
+     bool sound = page == ui->sound.page;
+     bool submenu = page == ui->theme_page || sound;
+     set_visible(ui->sound.entry.body, page == ui->settings_menu);
++    set_visible(ui->hub_entry.body, page == ui->settings_menu && ui->model->hub.available);
+     set_visible(ui->sound.page, sound);
+     set_visible(ui->sound.away.body, sound);
+     set_visible(ui->sound.mute.body, sound);
+@@ -2915,6 +2924,7 @@ static void create_settings(agent_ui_t *ui, lv_obj_t *parent)
+     clickable(ui->settings_back, on_settings_back, ui);
+ 
+     create_settings_menu(ui);
++    settings_button(ui, ui->settings, &ui->hub_entry, 99, 8, 109, "Hub", on_hub);
+     create_sound_view(ui);
+     create_theme_page(ui);
+     create_token_history(ui, parent);
+@@ -3441,6 +3451,9 @@ agent_ui_t *agent_ui_create(lv_obj_t *parent, agent_model_t *model)
+     lv_obj_set_style_text_align(ui->settings_icon, LV_TEXT_ALIGN_CENTER, 0);
+     lv_obj_center(ui->settings_icon);
+     clickable(ui->settings_button, on_settings_open, ui);
++    ui->hub_dot = box(ui->settings_button, 23, 2, 7, 7, 0xFFB46D);
++    lv_obj_set_style_radius(ui->hub_dot, LV_RADIUS_CIRCLE, 0);
++    set_visible(ui->hub_dot, false);
+ 
+     ui->hero = panel(ui->root, 12, 38, 456, 140, PANEL);
+     lv_obj_add_flag(ui->hero, LV_OBJ_FLAG_CLICKABLE);
+@@ -4204,6 +4217,14 @@ static void update_action(agent_ui_t *ui, const agent_session_t *session, const
+ 
+ static void update_dashboard(agent_ui_t *ui, uint64_t now, bool playing)
+ {
++    const agent_hub_t *hub = &ui->model->hub;
++    set_visible(ui->hub_dot, hub->available && hub->pending);
++    set_visible(ui->hub_entry.body, hub->available && !lv_obj_has_flag(ui->settings_menu, LV_OBJ_FLAG_HIDDEN));
++    if (hub->available) {
++        char count[16];
++        snprintf(count, sizeof(count), "Hub  %u", (unsigned)hub->pending);
++        set_text(ui->hub_entry.text, count);
++    }
+     update_session_view(ui);
+     bool has_session = ui->visible_count != 0;
+     const agent_session_t *s = &ui->model->sessions[ui->model->selected];
+diff --git a/simulator/src/agent_ui.h b/simulator/src/agent_ui.h
+index 9e4c6318e735d1d453448722e6f3201ebd9c3716..d324a32323f2234728fa31a4012357273f30dafb 100644
+--- a/simulator/src/agent_ui.h
++++ b/simulator/src/agent_ui.h
+@@ -21,6 +21,7 @@ void agent_ui_enter_clock(agent_ui_t *ui);
+ bool agent_ui_clock_visible(const agent_ui_t *ui);
+ void agent_ui_set_clock_time(agent_ui_t *ui, const struct tm *local_time);
+ void agent_ui_open_street(agent_ui_t *ui);
++void agent_ui_open_hub(agent_ui_t *ui);
+ void agent_ui_set_log_window(agent_ui_t *ui, uint32_t tokens);
+ uint32_t agent_ui_log_window(const agent_ui_t *ui);
+ void agent_ui_details(agent_ui_t *ui, bool visible);
+diff --git a/simulator/src/demo_source.c b/simulator/src/demo_source.c
+index a78d05e405cdc35106eec9a2e61f641a275267a9..5dbbde0d3aa07924e37d676bf8ce5256d6d23ed7 100644
+--- a/simulator/src/demo_source.c
++++ b/simulator/src/demo_source.c
+@@ -349,6 +349,53 @@ static void read_tool_history(agent_session_t *session, const cJSON *item)
+ 
+ /* cJSON exposes decoded strings without lengths, so an escaped NUL can hide
+  * part of a request ID or command. Disable interaction for those frames. */
++static int pixel_nibble(char c)
++{
++    if (c >= '0' && c <= '9') return c - '0';
++    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
++    return -1;
++}
++
++static bool read_hub(agent_hub_t *out, const cJSON *hub)
++{
++    const cJSON *slots = cJSON_GetObjectItemCaseSensitive(hub, "slots");
++    uint64_t version, pending;
++    if (!cJSON_IsObject(hub) ||
++        !read_unsigned(cJSON_GetObjectItemCaseSensitive(hub, "v"), &version) || version != 1 ||
++        !read_unsigned(cJSON_GetObjectItemCaseSensitive(hub, "pending"), &pending) || pending > 9999 ||
++        !cJSON_IsArray(slots)) return false;
++    int count = cJSON_GetArraySize(slots);
++    if (count != (pending < AGENT_HUB_SLOTS ? (int)pending : AGENT_HUB_SLOTS)) return false;
++    for (int i = 0; i < count; ++i) {
++        const cJSON *item = cJSON_GetArrayItem(slots, i);
++        const cJSON *avatar = cJSON_GetObjectItemCaseSensitive(item, "avatar");
++        agent_hub_slot_t *slot = &out->slots[i];
++        char kind[12];
++        if (!cJSON_IsObject(item) || !cJSON_IsString(avatar) || strlen(avatar->valuestring) != 256 ||
++            !read_string(item, "peer", slot->peer, sizeof(slot->peer), true) ||
++            !read_string(item, "agent", slot->role, sizeof(slot->role), false) ||
++            !read_string(item, "kind", kind, sizeof(kind), true)) return false;
++        if (!strcmp(kind, "send")) slot->kind = HUB_SEND;
++        else if (!strcmp(kind, "accept")) slot->kind = HUB_ACCEPT;
++        else if (!strcmp(kind, "reply")) slot->kind = HUB_REPLY;
++        else if (!strcmp(kind, "review")) slot->kind = HUB_REVIEW;
++        else return false;
++        bool visible = false;
++        for (size_t j = 0; j < sizeof(slot->avatar); ++j) {
++            int a = pixel_nibble(avatar->valuestring[j * 2]);
++            int b = pixel_nibble(avatar->valuestring[j * 2 + 1]);
++            if (a < 0 || b < 0) return false;
++            slot->avatar[j] = (uint8_t)(a * 16 + b);
++            if (a || b) visible = true;
++        }
++        if (!visible) return false;
++    }
++    out->count = (uint8_t)count;
++    out->pending = (uint16_t)pending;
++    out->available = true;
++    return true;
++}
++
+ static bool has_escaped_nul(const char *json)
+ {
+     while ((json = strchr(json, '\\')) != NULL) {
+@@ -407,6 +454,7 @@ static bool decode_source(agent_model_t *model, const char *json_text, uint64_t
+     model->selected = model->interaction_count = 0;
+     memset(&model->daily_completed, 0, sizeof(model->daily_completed));
+     memset(&model->daily_tokens, 0, sizeof(model->daily_tokens));
++    memset(&model->hub, 0, sizeof(model->hub));
+     memset(&model->token_history, 0, sizeof(model->token_history));
+     model->session_count = (size_t)count;
+     uint64_t generated = live ? (uint64_t)timestamp->valuedouble : 0;
+@@ -456,6 +504,9 @@ static bool decode_source(agent_model_t *model, const char *json_text, uint64_t
+             if (model->sessions[j].agent == s->agent && !strcmp(model->sessions[j].session_id, s->session_id)) valid = false;
+     }
+     if (valid && live) {
++        const cJSON *hub = cJSON_GetObjectItemCaseSensitive(json, "team");
++        if (hub && !has_escaped_nul(json_text) && !read_hub(&model->hub, hub))
++            memset(&model->hub, 0, sizeof(model->hub));
+         read_daily_completed(&model->daily_completed, cJSON_GetObjectItemCaseSensitive(json, "daily_completed"));
+         read_daily_tokens(&model->daily_tokens, cJSON_GetObjectItemCaseSensitive(json, "daily_tokens"));
+         if (read_token_history(&model->token_history, cJSON_GetObjectItemCaseSensitive(json, "token_history")))
+diff --git a/simulator/src/desk_views.c b/simulator/src/desk_views.c
+index 9e5473fcd6699d7f6b5f88fd729cc05d67ccf545..9972059c32f64175b9fa54027c10b39ba27e6806 100644
+--- a/simulator/src/desk_views.c
++++ b/simulator/src/desk_views.c
+@@ -71,6 +71,7 @@ struct desk_views {
+     lv_point_t press;
+     uint32_t revision, pressed_revision;
+     desk_review_t review;
++    agent_hub_t hub;
+ };
+ 
+ static uint32_t tint(agent_kind_t provider, agent_state_t state)
+@@ -1046,6 +1047,64 @@ static void draw_review(desk_views_t *v, lv_layer_t *l)
+     }
+ }
+ 
++/* The Hub is a read-only surface. Reuse the three existing ARGB sprite buffers
++ * instead of keeping another full screen or allocating a canvas per letter. */
++static void hub_sprites(desk_views_t *v)
++{
++    static const uint32_t palette[16] = {
++        0, 0xFF38283E, 0xFF70516B, 0xFFBE6964, 0xFFE45632, 0xFFFF9851,
++        0xFFFFCF60, 0xFFFFF2CA, 0xFFFFFEFA, 0xFF8BDC94, 0xFF31977B, 0xFF2E5363,
++        0xFF62C3DB, 0xFF6175B4, 0xFFB482D5, 0xFFF893AC
++    };
++    for (unsigned i = 0; i < v->hub.count; ++i) {
++        uint32_t *buf = v->host.sprites->pixels[i];
++        memset(buf, 0, sizeof(v->host.sprites->pixels[i]));
++        for (int y = 0; y < 64; ++y) {
++            for (int x = 0; x < 64; ++x) {
++                int pixel = (y / 4) * 16 + x / 4;
++                uint8_t pair = v->hub.slots[i].avatar[pixel / 2];
++                uint32_t color = palette[(pixel & 1) ? pair & 15 : pair >> 4];
++                buf[(y + (DESK_SPRITE_H - 64) / 2) * DESK_SPRITE_W + x + (DESK_SPRITE_W - 64) / 2] = color;
++            }
++        }
++    }
++}
++
++static void draw_hub(desk_views_t *v, lv_layer_t *l)
++{
++    const agent_hub_t *h = &v->hub;
++    static const char *const kinds[] = {"待发送", "待接单", "待回复", "收到答复"};
++    static const uint32_t colors[] = {CORAL, GOLD, 0xD7BCFF, MINT};
++    block(l, 0, 0, 480, 272, 0x211D22);
++    block(l, 15, 15, 6, 19, CORAL);
++    fitted(v, l, 32, 14, 195, PAPER, L, "Team Hub  /  小镇信箱");
++    controls(v, l, "返回", false);
++    if (!h->available || !h->count) {
++        fitted(v, l, 26, 114, 428, h->available ? MINT : DIM, C,
++               h->available ? "目前没有待办" : "未收到小镇数据");
++        fitted(v, l, 26, 149, 428, DIM, C, h->available ? "/desk:inbox" : "/desk:device");
++        return;
++    }
++    char total[32];
++    snprintf(total, sizeof(total), "%u 待处理", (unsigned)h->pending);
++    fitted(v, l, 219, 14, 160, GOLD, R, total);
++    for (unsigned i = 0; i < h->count; ++i) {
++        const agent_hub_slot_t *slot = &h->slots[i];
++        int x = (480 - (int)h->count * 154) / 2 + (int)i * 154 + 5;
++        rect(l, x, 51, 144, 175, 0x342B34, 10);
++        rect(l, x + 9, 59, 126, 77, 0x493644, 6);
++        block(l, x + 9, 121, 126, 15, 0x5A4051);
++        block(l, x + 41, 124, 62, 4, 0x31232E);
++        block(l, x + 19, 73, 4, 4, GOLD);
++        block(l, x + 119, 88, 4, 4, CORAL);
++        sprite(v, l, i, x + (144 - DESK_SPRITE_W) / 2, 56);
++        fitted(v, l, x + 7, 143, 130, PAPER, C, slot->role[0] ? slot->role : slot->peer);
++        fitted(v, l, x + 7, 168, 130, colors[slot->kind], C, kinds[slot->kind]);
++        if (slot->role[0]) fitted(v, l, x + 7, 193, 130, DIM, C, slot->peer);
++    }
++    fitted(v, l, 14, 238, 452, DIM, C, "回到 Claude Code 原会话   /desk:inbox");
++}
++
+ static void draw(lv_event_t *event)
+ {
+     desk_views_t *v = lv_event_get_user_data(event);
+@@ -1056,6 +1115,7 @@ static void draw(lv_event_t *event)
+     case DESK_CONTEXT: draw_context(v, layer); break;
+     case DESK_AWAY: draw_away(v, layer); break;
+     case DESK_REVIEW: draw_review(v, layer); break;
++    case DESK_HUB: draw_hub(v, layer); break;
+     default: break;
+     }
+ }
+@@ -1267,6 +1327,19 @@ void desk_views_update(desk_views_t *v, uint64_t now, int minute, const char *da
+     if (date != v->date) agent_utf8_copy(v->date, sizeof(v->date), date);
+     memset(&v->next, 0, sizeof(v->next));
+     v->next.theme = theme;
++    if (v->page == DESK_HUB) {
++        const agent_hub_t *hub = &v->host.model->hub;
++        if (v->initial || memcmp(&v->hub, hub, sizeof(*hub))) {
++            v->scene = v->next;
++            v->hub = *hub;
++            if (v->hub.count > AGENT_HUB_SLOTS) v->hub.count = 0;
++            hub_sprites(v);
++            ++v->revision;
++            lv_obj_invalidate(v->surface);
++        }
++        v->initial = false;
++        return;
++    }
+     uint32_t counters[3] = {0};
+     if (v->page == DESK_TEAM || v->page == DESK_CONTEXT) {
+         size_t idx = position(v->host.model, v->parent, v->parent_agent);
+diff --git a/simulator/src/desk_views.h b/simulator/src/desk_views.h
+index 8aee086de9476410c3540ff67a30b2be21eaf505..b4286af6b12509b11b12e68e426f68bdd821e685 100644
+--- a/simulator/src/desk_views.h
++++ b/simulator/src/desk_views.h
+@@ -4,7 +4,7 @@
+ #include "pixel_animation.h"
+ #include "lvgl.h"
+ 
+-typedef enum { DESK_HOME, DESK_TEAM, DESK_CITY, DESK_CONTEXT, DESK_AWAY, DESK_REVIEW } desk_page_t;
++typedef enum { DESK_HOME, DESK_TEAM, DESK_CITY, DESK_CONTEXT, DESK_AWAY, DESK_REVIEW, DESK_HUB } desk_page_t;
+ typedef struct desk_views desk_views_t;
+ 
+ typedef enum {
+diff --git a/simulator/src/live_source.c b/simulator/src/live_source.c
+index 62f94c00d98937c157ed212345af13bb5c240c2e..ae0c8539ee26e1b0068bdb4cc20768b0cfb6368f 100644
+--- a/simulator/src/live_source.c
++++ b/simulator/src/live_source.c
+@@ -47,6 +47,7 @@ bool live_source_expire(live_source_t *source, agent_model_t *model, uint64_t no
+     }
+     memset(model->interactions, 0, model->interaction_count * sizeof(*model->interactions));
+     model->interaction_count = 0;
++    memset(&model->hub, 0, sizeof(model->hub));
+     source->stale = true;
+     source->sound_events = 0;
+     return true;
+@@ -97,6 +98,7 @@ bool live_source_accept(live_source_t *source, agent_model_t *model, agent_model
+     model->daily_completed = incoming->daily_completed;
+     model->daily_tokens = incoming->daily_tokens;
+     model->token_history = incoming->token_history;
++    model->hub = incoming->hub;
+     size_t requests = incoming->interaction_count;
+     memcpy(model->interactions, incoming->interactions, requests * sizeof(*model->interactions));
+     if (model->interaction_count > requests)
+diff --git a/simulator/src/main.c b/simulator/src/main.c
+index 4d31db71d295d0f847a701782cb32f7d5f416c74..4d7fe6b1d386a9222503fea0041d460aeb7569e1 100644
+--- a/simulator/src/main.c
++++ b/simulator/src/main.c
+@@ -73,7 +73,7 @@ static void usage(const char *name)
+ {
+     printf("Usage: %s [--scale 1|2] [--auto] [--state STATE] [--session N]\n"
+            "       [--headless] [--snapshot FILE.ppm] [--duration SECONDS]\n"
+-           "       [--details | --settings | --sound-settings | --street-time HH:MM]\n"
++           "       [--details | --settings | --sound-settings | --hub | --street-time HH:MM]\n"
+            "       [--fixture FILE.json | --live-file SNAPSHOT.json]\n"
+            "       [--theme default|orange|tabby|panda] [--radar-demo]\n"
+            "       [--animation-frame N] (headless demo snapshot only)\n"
+@@ -122,6 +122,7 @@ static bool number(const char *text, unsigned long minimum, unsigned long maximu
+ int main(int argc, char **argv)
+ {
+     bool headless = false, autoplay = false, details = false, settings = false, sound_settings = false;
++    bool hub = false;
+     bool override_state = false, override_theme = false;
+     unsigned long scale = 2, duration = 0, session = 1, animation_frame = 0;
+     bool fixed_animation = false, radar_demo = false;
+@@ -139,6 +140,7 @@ int main(int argc, char **argv)
+         else if (!strcmp(arg, "--details")) details = true;
+         else if (!strcmp(arg, "--settings")) settings = true;
+         else if (!strcmp(arg, "--sound-settings")) sound_settings = true;
++        else if (!strcmp(arg, "--hub")) hub = true;
+         else if (i + 1 < argc && !strcmp(arg, "--street-time") && parse_street_time(argv[i+1], &street_time)) ++i;
+         else if (i + 1 < argc && !strcmp(arg, "--theme") && parse_theme(argv[i+1], &theme)) {
+             override_theme = true; ++i;
+@@ -159,8 +161,8 @@ int main(int argc, char **argv)
+     if (headless && !snapshot && !duration) {
+         fprintf(stderr, "--headless needs --snapshot FILE.ppm or --duration SECONDS\n"); return 2;
+     }
+-    if (details + settings + sound_settings + (street_time >= 0) > 1) {
+-        fprintf(stderr, "Choose only one of --details, --settings, --sound-settings and --street-time\n"); return 2;
++    if (details + settings + sound_settings + hub + (street_time >= 0) > 1) {
++        fprintf(stderr, "Choose only one of --details, --settings, --sound-settings, --hub and --street-time\n"); return 2;
+     }
+     if (live_path && (custom_fixture || autoplay || override_state)) {
+         fprintf(stderr, "--live-file cannot be combined with demo fixture/state/auto options\n"); return 2;
+@@ -209,6 +211,7 @@ int main(int argc, char **argv)
+     agent_ui_details(app.ui, details);
+     agent_ui_settings(app.ui, settings);
+     if (sound_settings) agent_ui_open_sound(app.ui);
++    if (hub) agent_ui_open_hub(app.ui);
+     if (street_time >= 0) {
+         time_t current = time(NULL);
+         const struct tm *today = current == (time_t)-1 ? NULL : localtime(&current);
+diff --git a/simulator/tests/test_sources.c b/simulator/tests/test_sources.c
+index dc02f74dcdfaec45c4f03bd868ec0ec86037603f..123c2ca345c17b42e58fc11276a8d64617960ef0 100644
+--- a/simulator/tests/test_sources.c
++++ b/simulator/tests/test_sources.c
+@@ -422,11 +422,43 @@ static void staged_live_frames(agent_model_t *active, agent_model_t *scratch)
+     CHECK(!active->sessions[0].changed_count && !active->sessions[1].changed_count && !active->sessions[1].last_tool[0]);
+ }
+ 
++static void hub_frames(agent_model_t *model, agent_model_t *scratch)
++{
++    char frame[2048], error[160], pixels[257];
++    memset(pixels, '5', 256);
++    pixels[0] = 'a';
++    pixels[256] = '\0';
++    snprintf(frame, sizeof(frame), "{\"generated_at_ms\":120000,\"sessions\":["
++        "{\"agent\":\"claude\",\"session_id\":\"cc\",\"state\":\"idle\",\"connected\":true,\"demo\":false},"
++        "{\"agent\":\"codex\",\"session_id\":\"cx\",\"state\":\"idle\",\"connected\":true,\"demo\":false},"
++        "{\"agent\":\"claude\",\"session_id\":\"cl\",\"state\":\"done\",\"connected\":true,\"demo\":false}],"
++        "\"team\":{\"v\":1,\"pending\":1,\"slots\":[{\"kind\":\"reply\",\"peer\":\"Lin\","
++        "\"agent\":\"Demo\",\"avatar\":\"%s\"}]}}", pixels);
++    live_source_t live;
++    uint64_t generated;
++    live_source_init(&live, model, 0);
++    CHECK(agent_source_parse_live_frame(scratch, frame, 10, &generated, error, sizeof(error)));
++    CHECK(live_source_accept(&live, model, scratch, generated, 0, 10));
++    CHECK(model->hub.available && model->hub.pending == 1 && model->hub.count == 1);
++    CHECK(model->hub.slots[0].kind == HUB_REPLY && !strcmp(model->hub.slots[0].role, "Demo"));
++    CHECK(model->hub.slots[0].avatar[0] == 0xa5 && !model->interaction_count);
++    *strstr(frame, "reply") = 'z';
++    CHECK(agent_source_parse_live_frame(scratch, frame, 11, &generated, error, sizeof(error)));
++    CHECK(!scratch->hub.available && scratch->sessions[0].connected);
++    *strstr(frame, "zeply") = 'r';
++    *strstr(frame, "a5555") = 'g';
++    CHECK(agent_source_parse_live_frame(scratch, frame, 12, &generated, error, sizeof(error)));
++    CHECK(!scratch->hub.available && !scratch->interaction_count);
++    CHECK(live_source_expire(&live, model, 11000));
++    CHECK(!model->hub.available && !model->hub.count);
++}
++
+ int main(void)
+ {
+     static agent_model_t model, original;
+     char error[512];
+     live_source_t source;
++    hub_frames(&model, &original);
+     staged_live_frames(&model, &original);
+     tool_history(&model);
+     CHECK(demo_source_load(&model, AGENT_MIXED_FIXTURE, 100, error, sizeof(error)));
+diff --git a/tools/build-agent-desk-bridge.ps1 b/tools/build-agent-desk-bridge.ps1
+index 4c9a3aa81081de0e8e323bae99acdb0c88b8e09c..5769929789b9fa57d3314cc6b84021351a2a352e 100644
+--- a/tools/build-agent-desk-bridge.ps1
++++ b/tools/build-agent-desk-bridge.ps1
+@@ -90,6 +90,11 @@ $readme = $readme.Replace('(../simulator/README.md)', "($docsUrl/simulator/READM
+ $readme = $readme.Replace('(claude-code-live.md', "($docsUrl/docs/claude-code-live.md")
+ $readme = $readme -replace '\[([^\]]+)\]\(\.\./tools/build-agent-desk-bridge\.ps1\)', '$1'
+ $readme | Set-Content -LiteralPath (Join-Path $builtBundle 'README.md') -Encoding UTF8
++Copy-Item -LiteralPath (Join-Path $projectRoot 'docs/team-hub.md') -Destination $builtBundle
++Copy-Item -LiteralPath (Join-Path $projectRoot 'docs/images/team-hub.png') -Destination $builtBundle
++$personalGuide = Join-Path $builtBundle 'team-hub.md'
++$guideText = Get-Content -LiteralPath $personalGuide -Raw -Encoding UTF8
++$guideText.Replace('images/team-hub.png', 'team-hub.png') | Set-Content -LiteralPath $personalGuide -Encoding UTF8
+ 
+ $stagedBundle = Join-Path $stage $bundleName
+ Move-Item -LiteralPath $builtBundle -Destination $stagedBundle

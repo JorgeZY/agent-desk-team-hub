@@ -1,0 +1,10 @@
+{
+  "name": "desk",
+  "version": "0.3.0",
+  "description": "用当前 Claude Code 会话管理团队角色、处理委派并连接个人 Agent Desk。",
+  "author": {
+    "name": "JorgeZY"
+  },
+  "repository": "https://github.com/JorgeZY/agent-desk-team-hub",
+  "keywords": ["agent-desk", "collaboration", "team-hub"]
+}

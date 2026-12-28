@@ -1,0 +1,73 @@
+"""Opt-in: production plugin -> Hub -> sibling Bridge -> /desk:device, on loopback."""
+
+import os
+import threading
+from pathlib import Path
+
+import pytest
+from test_agents import CARD, session, task
+from test_native_plugin import NODE, Desk
+from test_plugin import pair
+
+REPO = os.getenv("TEAM_HUB_DESK_REPO")
+
+
+@pytest.mark.skipif(not REPO or not NODE, reason="set TEAM_HUB_DESK_REPO and install Node.js")
+def test_personal_api(tmp_path, monkeypatch, lab, people):
+    monkeypatch.syspath_prepend(str(Path(REPO).resolve(strict=True) / "bridge"))
+    from desk_bridge import DeskServer, DeskStore
+    from desk_personal import PersonalDesk
+
+    _, sender, receiver = people
+    product = Desk(tmp_path, "product")
+    config = product.pair(lab, receiver, True)
+    avatar = "12af" * 64
+    role = product.confirm(product.run("create", **{**CARD, "avatar": avatar}))["role"]
+    source = session(lab, pair(lab, sender)["token"], "1" * 64)
+    work = task(role)
+    sent = source.post("plugin/send", json=work).raise_for_status().json()
+    clock = [0]
+    store = DeskStore()
+    store.personal = PersonalDesk(product.home / "desk-link.json", clock=lambda: clock[0])
+    with DeskServer(("127.0.0.1", 0), store) as server:
+        monkeypatch.setenv("AGENT_DESK_PORT", str(server.server_port))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            store.personal.poll()
+            actual = product.command("device")
+            assert actual["bridge"] and actual["team"] == "ready" and actual["pending"] == 1
+            assert not actual["screen_live"] and not actual["team_display"]
+            frame = store.snapshot()["team"]
+            assert frame["slots"] == [
+                {
+                    "kind": "accept",
+                    "peer": sender.me["name"],
+                    "agent": CARD["name"],
+                    "avatar": avatar,
+                }
+            ]
+            for secret in (
+                work["topic"],
+                work["question"],
+                product.sid,
+                sent["id"],
+                config["token"],
+            ):
+                assert secret not in str(frame) + str(actual)
+            product.confirm(product.run("accept", letter_id=sent["id"], version=sent["version"]))
+            clock[0] += 11
+            store.personal.poll()
+            assert store.snapshot()["team"]["slots"][0]["kind"] == "reply"
+            receiver.delete("tokens/" + config["connection"]).raise_for_status()
+            clock[0] += 11
+            store.personal.poll()
+            assert "team" not in store.snapshot()
+            assert product.command("device")["team"] == "revoked"
+            assert product.command("disconnect")["local_connection_removed"]
+            store.personal.poll()
+            assert product.command("device")["team"] == "unpaired"
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+            assert not thread.is_alive()

@@ -1,4 +1,4 @@
-"""Prove a v1-to-v2 Compose upgrade and a v1 snapshot rollback in isolated volumes."""
+"""Prove a v1/v2-to-v3 Compose upgrade and a snapshot rollback in isolated volumes."""
 
 import argparse
 import json
@@ -61,7 +61,7 @@ def upgrade(old_image):
         backup = demo.compose(
             *old, "exec", "-T", "hub", "python", "-m", "hub.manage", "backup", capture=True
         )
-        snapshot = Path(temp) / "v1.sqlite3"
+        snapshot = Path(temp) / "original.sqlite3"
         demo.compose(*old, "cp", "hub:" + backup, str(snapshot))
         demo.compose(*up, "--force-recreate")
         assert a.call("agents")["agents"] == []
@@ -77,7 +77,7 @@ def upgrade(old_image):
         b.call(path + "/actions", data={"action": "release", "version": 3, "draft_version": 1})
         assert a.call(path)["answer"] == "旧版草稿"
         print(
-            "PASS v1 volume upgraded with old cookies, token, draft, history and idempotency key",
+            "PASS existing volume upgraded with old cookies, token, draft, history and idempotency key",
             flush=True,
         )
         with isolated() as rollback:
@@ -102,14 +102,16 @@ def upgrade(old_image):
             assert len(recovered.call("members")["members"]) == 2
             assert recovered.call("tokens") == []
             print(
-                "PASS rollback to the original v1 image and v1 snapshot on a fresh volume",
+                "PASS rollback to the original image and snapshot on a fresh volume",
                 flush=True,
             )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--from-image", required=True, help="Locally retained Hub 0.1 image tag")
+    parser.add_argument(
+        "--from-image", required=True, help="Locally retained Hub 0.1 or 0.2 image tag"
+    )
     if not __debug__:
         raise SystemExit("Run with Python assertions enabled")
     upgrade(parser.parse_args().from_image)

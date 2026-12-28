@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import threading
 import uuid
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -36,20 +37,39 @@ class Model(BaseHTTPRequestHandler):
             self.wfile.write(b'{"input_tokens":10}')
             return
         state = self.server
+        # Read only the synthetic hook's structured result in these loopback tests.
+        if getattr(state, "plugin", False):
+
+            def scan(value):
+                if isinstance(value, str) and "DESK_RESULT {" in value:
+                    with suppress(ValueError):
+                        state.desk_result = json.JSONDecoder().raw_decode(
+                            value.rsplit("DESK_RESULT ", 1)[1]
+                        )[0]
+                elif isinstance(value, list):
+                    for item in value:
+                        scan(item)
+                elif isinstance(value, dict):
+                    for item in value.values():
+                        scan(item)
+
+            scan(req.get("messages", []))
         for message in req.get("messages", []):
             if message.get("role") != "user" or not isinstance(message["content"], list):
                 continue
             for part in message["content"]:
                 if part.get("type") == "tool_result" and part.get("tool_use_id") == state.use_id:
                     state.result = part
-        done = state.result is not None
+        done = state.result is not None or not state.tool
         content = (
             {"type": "text", "text": ""}
             if done
             else {
                 "type": "tool_use",
                 "id": state.use_id,
-                "name": "mcp__agent-desk__" + state.tool,
+                "name": state.tool
+                if getattr(state, "plugin", False)
+                else "mcp__agent-desk__" + state.tool,
                 "input": {},
             }
         )

@@ -7,6 +7,7 @@ export const S = {
   me: null,
   members: [],
   agents: [],
+  links: [],
   letters: [],
   tab: 'town',
   filter: 'pending',
@@ -174,8 +175,15 @@ actions.copy = async (b) => {
     await navigator.clipboard.writeText(field.value ?? field.textContent)
     toast('已复制')
   } catch {
-    field.select?.()
-    toast('请选择文字后手动复制')
+    if (field.select) field.select()
+    else {
+      const range = document.createRange()
+      range.selectNodeContents(field)
+      const selected = getSelection()
+      selected.removeAllRanges()
+      selected.addRange(range)
+    }
+    toast('文字已选中，请手动复制')
   }
 }
 let drawing = 0

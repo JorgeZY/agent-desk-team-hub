@@ -1,4 +1,4 @@
-"""Read-only projection for the web Desk preview. No USB transport or decision fields."""
+"""Read-only team projection for a paired Agent Desk or an authenticated preview."""
 
 import json
 
@@ -10,11 +10,14 @@ KINDS = {"draft": "send", "open": "accept", "accepted": "reply", "replied": "rev
 
 
 def preview(db, user: Principal) -> dict:
-    user.human()
+    if user.scope != "screen":
+        user.human()
     owner = db.execute("SELECT avatar,agent FROM members WHERE id=?", (user.id,)).fetchone()
     rows = db.execute(
-        """SELECT l.state,m.name,m.avatar,r.agent_name,count(*) OVER () AS total FROM letters l
+        """SELECT l.state,m.name,coalesce(a.avatar,m.avatar) AS avatar,r.agent_name,
+                  count(*) OVER () AS total FROM letters l
            LEFT JOIN letter_routes r ON r.letter=l.id
+           LEFT JOIN agents a ON a.id=r.agent_id
            JOIN members m ON m.id=CASE WHEN l.sender=? THEN l.recipient ELSE l.sender END
            WHERE (l.sender=? AND l.state IN ('draft','replied'))
               OR (l.recipient=? AND l.state IN ('open','accepted'))

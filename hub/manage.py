@@ -41,6 +41,7 @@ def restore(store, stream):
             shutil.copyfileobj(stream, target)
         with closing(sqlite3.connect(path)) as db:
             db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA foreign_keys=ON")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if (
                 version not in SUPPORTED_VERSIONS
@@ -51,25 +52,32 @@ def restore(store, stream):
             tables = {
                 row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
             }
-            if (version == 2 and not {"agents", "letter_routes"} <= tables) or (
-                not {
-                    "members",
-                    "invites",
-                    "credentials",
-                    "letters",
-                    "replies",
-                    "history",
-                    "revisions",
-                }
-                <= tables
-            ):
+            required = {
+                "members",
+                "invites",
+                "credentials",
+                "letters",
+                "replies",
+                "history",
+                "revisions",
+            }
+            if version >= 2:
+                required.update(("agents", "letter_routes"))
+            if version >= 3:
+                required.update(("connections", "pairing", "plugin_mail", "plugin_agents"))
+            if not required <= tables:
                 raise SystemExit("Expected a Team Hub backup")
             # A backup must never resurrect a subsequently revoked login, token or invitation.
             with db:
-                if version == 2:
+                if version >= 2:
                     db.execute("UPDATE agents SET lease=NULL,seen=0")
+                if version >= 3:
+                    db.execute("DELETE FROM pairing")
+                    db.execute("DELETE FROM connections")
                 db.execute("DELETE FROM credentials")
                 db.execute("DELETE FROM invites")
+                if db.execute("PRAGMA foreign_key_check").fetchone():
+                    raise SystemExit("Invalid references after clearing access grants")
             db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         os.link(path, store.path)  # Atomic and refuses to overwrite an existing database.
     finally:

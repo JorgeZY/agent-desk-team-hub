@@ -27,7 +27,8 @@ def free_port():
 
 
 class Person:
-    def __init__(self, port, token=None):
+    def __init__(self, port, token=None, route=None):
+        self.route = route or secrets.token_hex(32)
         self.base = f"http://127.0.0.1:{port}/api/v1/"
         self.web = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
@@ -36,7 +37,7 @@ class Person:
         if token:
             self.web.addheaders = [
                 ("Authorization", "Bearer " + token),
-                ("X-Desk-Session", secrets.token_hex(32)),
+                ("X-Desk-Session", self.route),
             ]
 
     def hidden(self, path):
@@ -60,6 +61,15 @@ class Person:
         )
         with self.web.open(req, timeout=15) as response:
             return json.load(response)
+
+
+def pair(port, owner):
+    client = Person(port)
+    setup = client.call("pair/start", method="POST")
+    owner.call("pair/approve", data={"code": setup["code"], "with_desk": True})
+    grant = client.call("pair/claim", data={"claim": setup["claim"]})
+    assert grant["screen"] and grant["token"]
+    return grant
 
 
 class Instance:
@@ -125,8 +135,9 @@ class Instance:
 
             def setup_pair(i):
                 owner = ([first] + people)[i]
-                token = owner.call("tokens", data={"label": "Compose test"})["token"]
-                api, sales = Person(self.port, token), Person(self.port, token)
+                grant = pair(self.port, owner)
+                api, sales = Person(self.port, grant["token"]), Person(self.port, grant["token"])
+                api.desk = Person(self.port, grant["screen"])
                 for agent, project in [(api, "交易"), (sales, "客户演示")]:
                     agent.card = agent.call(
                         "agents",
@@ -145,8 +156,8 @@ class Instance:
 
             def send(i):
                 recipient, other = pairs[i + 1]
-                draft = sender.call(
-                    "letters",
+                sent = sender.call(
+                    "plugin/send",
                     data={
                         "client_id": secrets.token_hex(16),
                         "agent_id": recipient.card["agent_id"],
@@ -155,12 +166,10 @@ class Instance:
                         "question": "哪一版资料可供演示？",
                     },
                 )
-                first.call(
-                    f"letters/{draft['id']}/actions", data={"action": "publish", "version": 1}
-                )
-                recipient.hidden("letters/" + draft["id"])
-                other.hidden("letters/" + draft["id"])
-                return draft["id"]
+                assert sent["by_plugin"] and sent["state"] == "open"
+                recipient.hidden("letters/" + sent["id"])
+                other.hidden("letters/" + sent["id"])
+                return sent["id"]
 
             ids = [send(i) for i in range(14)]
 
@@ -169,14 +178,19 @@ class Instance:
                 recipient, other = pairs[i + 1]
                 assert peer.call("letters")["items"][0]["id"] == ids[i]
                 path = "letters/" + ids[i]
-                peer.call(path + "/actions", data={"action": "accept", "version": 2})
+                assert "question" not in peer.call(path)
+                envelope = recipient.call("plugin/inbox")["items"][0]
+                assert envelope["id"] == ids[i] and "topic" not in envelope
+                assert other.call("plugin/inbox")["items"] == []
+                recipient.call(
+                    "plugin/" + ids[i] + "/decide", data={"action": "accept", "version": 2}
+                )
                 other.hidden(path)
                 assert other.call("letters?view=assigned")["total"] == 0
                 assert recipient.call("letters?view=assigned")["items"][0]["id"] == ids[i]
                 assert recipient.call(path + "/read", method="POST")["picked_at"]
                 recipient.call(
-                    path + "/reply",
-                    method="PUT",
+                    "plugin/" + ids[i] + "/reply",
                     data={
                         "version": 3,
                         "draft_version": 0,
@@ -184,14 +198,15 @@ class Instance:
                         "source": "测试资料",
                     },
                 )
-                peer.call(
-                    path + "/actions", data={"action": "release", "version": 3, "draft_version": 1}
-                )
+                assert "answer" not in peer.call(path)
 
             list(pool.map(accept, range(14)))
             assert sender.call("letters?view=assigned")["total"] == 14
             assert pairs[0][1].call("letters")["total"] == 0
-        print("PASS 30 agents, isolated sessions, approvals and pickup receipts", flush=True)
+        print(
+            "PASS 15 plugin pairings, 30 agents, isolated sessions and pickup receipts", flush=True
+        )
+        assert sender.desk.call("desk") == first.call("desk")
         assert first.call("desk")["team"]["pending"] == 14
         assert len(first.call("desk")["team"]["slots"]) == 3
         print("PASS 15 members, 14 private exchanges, 3 Desk slots", flush=True)
@@ -202,7 +217,8 @@ class Instance:
         assert len(first.call("agents")["agents"]) == 30
         assert sender.call("letters?view=assigned")["total"] == 14
         for i, letter in enumerate(ids):
-            assert first.call("letters/" + letter)["answer"] == f"演示版 {i}"
+            assert "answer" not in first.call("letters/" + letter)
+            assert sender.call("letters/" + letter)["answer"] == f"演示版 {i}"
         print("PASS restart preserved sessions and all replies", flush=True)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "snapshot.sqlite3"
@@ -230,7 +246,9 @@ class Instance:
                 agents = user.call("agents")["agents"]
                 assert len(agents) == 30 and not any(a["online"] for a in agents)
                 assert len(user.call("letters")["items"]) == 14
-                assert user.call("letters/" + ids[0])["answer"] == "演示版 0"
+                assert user.call("tokens") == []
+                renewed = Person(restored.port, pair(restored.port, user)["token"], sender.route)
+                assert renewed.call("letters/" + ids[0])["answer"] == "演示版 0"
                 assert user.call("letters/" + ids[0])["picked_at"]
         print("PASS live SQLite backup restored into a new project", flush=True)
 

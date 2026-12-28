@@ -1,0 +1,16 @@
+{
+  "name": "agent-desk",
+  "owner": {
+    "name": "JorgeZY"
+  },
+  "metadata": {
+    "description": "Claude Code 项目角色与 Agent Desk 个人工作台"
+  },
+  "plugins": [
+    {
+      "name": "desk",
+      "source": "./plugins/desk",
+      "description": "在本机会话里创建角色、寻找搭档、委派任务和连接 Agent Desk。"
+    }
+  ]
+}

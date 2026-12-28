@@ -1,63 +1,55 @@
-# 交给下一位 Claude Code 开发者
+# 0.3 交接与复验
 
-基线版本为 `0.2.0`。每位成员可以从项目里的 Claude Code 会话直接发布多个角色，按专长发现并向指定会话委派。先看[绑定、收件、恢复与边界](SESSION_ROUTING.md)。每人一台 Agent Desk 的实体联动仍待接入。
+当前交付包含私有 Team Hub、原生 Claude Code 市场插件和 [Agent Desk 硬件补丁](../hardware/README.md)。下一位开发者从 [CLAUDE.md](../CLAUDE.md) 进入。运行侧使用 Python 3.12、SQLite、单 worker。插件侧使用 Node.js 内置模块。0.2 客户端仅为兼容与迁移保留。
 
-先看根目录 [CLAUDE.md](../CLAUDE.md)，再读 [API](API.md) 和 [硬件实现](AGENT_DESK.md)。代码仓库是私有的，云端开发环境必须获得该仓库的读取权限。无需把设备代码仓库、团队数据库、用户凭据或生产环境密钥一起上传。硬件说明引用原项目的固定提交，网络不可用时仍能按本文运行 Hub 测试。
+## 已验证的路径
 
-## 当前已经可以做什么
+| 范围 | 方法与证据 |
+| --- | --- |
+| HTTP、WebSocket、权限和迁移 | [test_plugin.py](../tests/test_plugin.py) 覆盖配对竞争、过期、撤销、跨角色与旧版隔离、发送和恢复。其余 tests 保留旧 HTTP、MCP 进程和账号回归 |
+| 分发插件 | [test_native_plugin.py](../tests/test_native_plugin.py) 以不同主目录调用生产 Node Hook，对真实本地 Hub 执行角色、跨用户委派、取件、确认与答复。验证 0.2 同路由 |
+| 真实 CLI | [test_plugin_cli.py](../tests/test_plugin_cli.py) 在临时配置安装本机市场、加载插件、运行真实斜杠命令和 Skill，验证原会话恢复、另一会话拒绝、撤销。使用 Claude Code 2.1.330 和本地模拟模型响应，不需要云端模型密钥 |
+| Hub 与硬件 | [test_personal_api.py](../tests/test_personal_api.py) 串联真实插件、Hub、Bridge HTTP 与只读凭据，覆盖待接单、待回复、撤销和断开。Windows 便携版另在隔离端口联调过三条合成待办 |
+| Docker | [compose_smoke.py](../scripts/compose_smoke.py) 使用独立项目验证 15 名成员、15 份插件与小屏配对、30 个角色、14 次委派、重启和还原。用 [upgrade_smoke.py](../scripts/upgrade_smoke.py) 从 0.1 和 0.2 镜像分别演练旧卷升级与回滚 |
+| UI | 使用合成账号在 Edge 检查桌面与 360/390 宽度页面、配对勾选、名片复制、进度、个人形象与设备模拟。截图见 [首页](assets/town.png)、[移动端](assets/mobile.png)、[小屏](assets/desk-lvgl.png) |
+| 硬件仓库 | 132 项 Bridge 单测和 6 项 CTest 通过，已编译 ESP32 应用，模拟器和串口替身验证了能力协商。未对实物刷写、触摸或验收 |
 
-- 通过 Docker Compose 启动 Hub，首次用容器控制台的建镇码注册管理员。批量创建邀请、停用普通成员、管理个人令牌、备份及恢复。后端为 FastAPI + SQLite WAL，单进程。
-- 打开网页中的像素小镇，查找成员与技能，设置手动协作状态。在线数来自 WebSocket 连接，不能推断同事的工作时间或模型运行状态。
-- 在工坊使用六个默认角色模板，修改角色名、技能和像素形象。用 [robot.json](assets/robot.json) 复现自绘头像。工坊导入文件不会携带账号信息。
-- 发件人起草并核对，收件人选择是否接单。回复草稿经本人发布后对方才能取回。用户可撤回未答复请求、婉拒、见到过期状态、标记完成。一次协作有且只有一位收件人。跨角色的下一步要单独选人、起草和确认。
-- 本机 MCP 共 11 个工具，新增 `create_agent`、`my_agents`、`update_agent`、`team_delegate` 与 `team_inbox`。`team_find` 同时返回具体 Agent 和普通成员。登记须从有凭据的主会话发起，网页可编辑名片、暂停接单和复制本机恢复命令。`team_read` 产生首次取件时间。用户主动等候或下次输入时提醒，额外的 Channels 研究预览默认关闭。
-- 查看真实待办的 480×272 网页预览和 JSON 摘要。原仓库的 USB、固件和用户 hooks 没有更改。当前没有通过硬件远程接单或发布答复的路径。
+## 本地复现
 
-## 已做的验证
+```sh
+uv sync --locked --extra client
+uv run --locked --extra client ruff check hub client tests scripts
+uv run --locked --extra client ruff format --check hub client tests scripts
+uv run --locked --extra client python -m pytest -q
+claude plugin validate .
+claude plugin validate ./plugins/desk
+```
 
-| 范围 | 方法 | 结果与边界 |
-| --- | --- | --- |
-| HTTP、WebSocket、SQLite | `tests/test_hub.py`，本机临时端口与独立库 | 覆盖邀请、会话、角色和输入限制、过期、越权、幂等、草稿版本、并发竞争、实时通知与 105 封信的搜索分页 |
-| 多角色和 MCP | `tests/test_agents.py`、`tests/test_mcp.py`、`tests/test_sessions.py` | 真实 stdio 子进程与回环 HTTP。验证两个项目、同会话多角色、切换凭据、未接单保护、等候、回执、源会话回信、撤销令牌、恢复和迁移 |
-| Claude Code CLI | `tests/test_claude_cli.py` | Windows Claude Code 2.1.330，临时用户配置、含空格的项目路径与本机模拟模型。新会话登记，另一会话不可见，`--resume` 后读取和出具回执。未访问付费模型 |
-| 可选即时提醒 | `tests/test_channel.py` | 核对真实 MCP 子进程的研究预览声明、固定提醒和去重。没有使用真实账号验收预览功能，不能以 `-p` 测试替代交互式授权 |
-| 设备摘要 | `tests/test_desk.py` | 权限、四个自绘头像、长 Unicode 名称、三条上限、2 KiB 预算和同秒排序 |
-| 页面 | Edge + Playwright 独立浏览器上下文 | 角色查找、生成创建请求、两个角色独立设置、定向收发、客户演示、移动端取件与归档、工坊自绘和撤销重做。截图使用合成资料 |
-| 部署 | `scripts/compose_smoke.py --no-build`、`scripts/upgrade_smoke.py` | WSL Ubuntu 独立 Docker Engine。15 个账号、30 个角色、14 封并发接单回复、重启、备份与新卷恢复。0.1 实际旧镜像的凭据、旧信及草稿跨版本保留，回退至旧快照 |
-| 未验证 | 真机、团队的真实网络和外部系统 | 没有刷写、USB 传输、触摸测试、公司 HTTPS 验收、邮件日历接入或云端模型调用 |
+可选测试需要以下环境。`TEAM_HUB_CLAUDE_BIN` 应为原生可执行文件绝对路径，Windows 使用实际的 `claude.exe`。`TEAM_HUB_DESK_REPO` 指向已应用硬件补丁的工作副本。未设置会跳过相关用例。当前完整套件为 **38 项通过**。
 
-如需重新验证浏览器，先使用[场景演练](SCENARIOS.md)。用两个独立浏览器上下文检查对方在每个确认节点前可以看到什么，同时刷新第三位成员的信箱。把页面宽度切到 320、390、768、1024 和 1366，核对街景标签、写信按钮、弹窗、长中文、角色编辑和键盘操作。
+```sh
+export TEAM_HUB_CLAUDE_BIN="$(command -v claude)"
+export TEAM_HUB_DESK_REPO="$(cd ../agent-desk-personal && pwd)"
+uv run --locked --extra client python -m pytest -q tests/test_plugin_cli.py tests/test_personal_api.py
+docker compose config --quiet
+python scripts/compose_smoke.py
+python scripts/upgrade_smoke.py --from-image agent-desk-team-hub:pre-plugin-02
+```
 
-真实 CLI 用例需显式将 `TEAM_HUB_CLAUDE_BIN` 指向 Claude Code **可执行文件的绝对路径**，然后执行 `uv run --locked --extra client python -m pytest -q tests/test_claude_cli.py`。Windows 请使用 `claude.exe`，不要传 PowerShell 包装脚本。默认测试会跳过这个用例。它只使用临时设置目录与本机模型替身。不要在真实用户配置上测试安装或移除。
+上例的旧镜像标签需要先在本机准备好。测试脚本只回收自己创建的随机 Compose 项目。已构建新镜像时可传 `--no-build` 给 compose_smoke。备份与回退细节见 [部署](DEPLOYMENT.md)。
 
-兼容性最敏感的两个位置是 `client/sessions.py` 对 Claude Code 工具元数据的读取，以及 `client/channel.py` 对已锁定 MCP SDK 实验能力的调用。升级 CLI 或 SDK 前请跑真实 CLI 和通道契约测试。若元数据缺失，保留拒绝定向操作的行为。
+## 待实地验收
 
-## 建议下一个任务
+1. 在受信任团队 HTTPS 地址用两台真实电脑、两名成员和各自的 Claude 账号完成[两个场景](SCENARIOS.md)。核对真实模型是否按 Skill 描述生成结构化字段、完整展示预览，并尊重指令与数据的边界。
+2. 在目标板核对 `TEAM=1`、真实屏幕、待办清空、拔插和本地批准优先。请单独安排授权刷机，保留原设备设置和固件。
+3. 引入不同电脑、域名或项目路径之前，先讨论原会话不可用时的显式迁移。当前没有管理员强制接管、跨机自动改绑、自动唤醒终端或后台代答。
+4. 配对凭据和未确认内容在系统用户目录中明文存储。若要做更严格的组织级隔离，优先评估操作系统凭据库、保留期与人工确认的独立可信界面。请保持原版密钥和路由兼容性。
 
-**优先做只读 Bridge 接入。** 先在 Hub 新建独立的桌面配对凭据，只能读取本人 `team` 摘要，支持轮换、解绑、失效和速率限制。不得扩大现有 MCP 令牌或网页会话的用途。写出凭据不可读原信、不可执行任何决策的测试。再去原硬件仓库分支实现独立网络线程、可选 `TEAM=1` 协商、模型与导航。旧板、断网和无配对时，现有功能应保持原样。
-
-可将下面这段任务直接交给云端 Claude。
-
-> 阅读 CLAUDE.md、docs/AGENT_DESK.md 与 docs/API.md，先运行当前回归。仅在本仓库实现独立可撤销的 Desk 只读凭据和本机模拟订阅端。复用现有摘要白名单，覆盖解绑、禁止越权、断网退避与重新同步。不要写串口，不要把团队事件送到本地工具审批通道。提交前列出已测、未测和原硬件仓库后续改动。
-
-## 后续可独立安排
-
-1. **生命周期和运维**。目前只保留单一管理员。停用账号无法自助恢复。信件的过期表示停止操作，已存内容没有自动删除机制。正式长期运行前确定组织的保留期限、清理授权、管理员交接、审计和备份周期。
-2. **端到端浏览器回归**。目前有后端契约与部署脚本，页面验收使用本地 Playwright CLI。可在隔离数据库上增加可重复的浏览器回归。尤其是多标签页同时编辑、WebSocket 断开、重连、角色工坊和低分辨率布局。
-3. **团队入口**。按实际公司网络配置 TLS、DNS、VPN 和可观测性。在未确认可信代理边界前不要直接信任转发头。若多人共享出口，需评估登录限流。后续再考虑组织身份登录。
-4. **高可用**。当前不支持多副本、跨进程在线状态同步或多租户。只有在确有需要时，再设计共享存储、通知总线和兼容迁移。不要直接给 Uvicorn 增加 worker。
-
-## 修改依赖时
+## 修改运行依赖
 
 ```sh
 uv lock
 uv export --frozen --no-dev --no-emit-project -o requirements.txt
-uv sync --locked --extra client
-uv run --locked --extra client python -m pytest -q
-uv run --locked --extra client ruff check hub client scripts tests
-uv run --locked --extra client ruff format --check hub client scripts tests
-docker compose config --quiet
-python scripts/compose_smoke.py
 ```
 
-无需把客户端依赖放到生产镜像。保持 `.dockerignore` 白名单，只允许源代码、生产依赖锁和可选离线 wheel 进入构建上下文。修改 DB 版本时先新增迁移与恢复测试，并让 `hub.manage restore` 明确识别可恢复版本。每次交接同步更新本页与 README。
+生产 Docker 上下文保留 [.dockerignore](../.dockerignore) 白名单。修改服务端、插件和硬件协议时同步更新 [API](API.md)、[会话路由](SESSION_ROUTING.md) 与 [Agent Desk](AGENT_DESK.md)。插件 Hook 格式可查 [官方 Hook 参考](https://code.claude.com/docs/en/hooks) 与 [插件清单](https://code.claude.com/docs/en/plugins/manifest-reference)。

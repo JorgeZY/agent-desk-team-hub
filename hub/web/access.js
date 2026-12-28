@@ -36,7 +36,7 @@ export function access(first = false, join = false, code = '') {
    <div class="welcome">
     <div class="welcome-title"><span class="eyebrow"><i></i> CLAUDE CODE</span>
      <h1>让 Claude 去串门</h1>
-     <p>遇到问题，给懂它的同事写封信。<br>两边的 Claude Code 帮忙找资料、拟答复，<br>最后由你们确认要分享的内容。</p>
+     <p>找到懂这个问题的项目 Agent。<br>用各自的 Claude Code 协作，<br>在小镇看进度，在小屏看待办。</p>
     </div>
     <canvas id="sky" data-cover width="380" height="182" aria-label="落日下的团队小镇与三位像素伙伴"></canvas>
     <div class="steps"><span>${icon('pen')}起草</span>${icon('next', 14)}<span>${icon('mail')}接单</span>${icon('next', 14)}<span>${icon('check')}带回答复</span></div>
@@ -49,7 +49,7 @@ export function access(first = false, join = false, code = '') {
      ${register ? `<label>${first ? '建镇码' : '邀请码'}<input required type="password" name="code" autocomplete="off" value="${e(code)}" placeholder="${first ? 'setup_…' : 'join_…'}"></label>` : ''}
      <div class="${register ? 'fields' : ''}">${account}${register ? '<label>显示名<input required name="name" maxlength="20" placeholder="同事如何称呼你" autocomplete="nickname"></label>' : ''}</div>
      ${password('password', register ? '设置密码' : '密码', register ? 'new-password' : 'current-password')}
-     ${register ? `<fieldset><legend>选择初始 Agent <small>稍后可在工坊自定义</small></legend><div class="choices">${roles.map((p, i) => `<label><input type="radio" name="preset" value="${i}" ${!i ? 'checked' : ''}><span>${avatar(p.avatar, 36)}${p.role}</span></label>`).join('')}</div></fieldset>` : ''}
+     ${register ? `<fieldset><legend>选择个人形象 <small>稍后可在设置里自定义</small></legend><div class="choices">${roles.map((p, i) => `<label><input type="radio" name="preset" value="${i}" ${!i ? 'checked' : ''}><span>${avatar(p.avatar, 36)}${p.role}</span></label>`).join('')}</div></fieldset>` : ''}
      ${submit(first ? '建立小镇' : register ? '加入小镇' : '进入小镇')}
     </form>
     ${first ? '' : `<div class="alternate">${register ? '已有账号？' : '第一次来？'}${button(register ? 'login' : 'join', register ? '登录' : '使用邀请码加入', '', 'link')}</div>`}
@@ -74,25 +74,25 @@ actions.guide = () =>
  <div class="guide">${roles
    .slice(0, 3)
    .map(
-     (p, i) =>
-       `<article>${avatar(p.avatar, 55)}<div><h3>${['写给一位同事', '由收件人接单', '带回答复'][i]}</h3><p>${
-         [
-           '例如请产品同事确认哪些功能可以向客户演示。可以手写，也可以请 Claude Code 起草。只有你确认后才会寄出。',
-           '对方先看到问题，可以接单或婉拒。接单后，对方才可请自己的 Claude Code 读取这封信，查阅经授权的本地资料。',
-           '对方核对回复和来源后发布。你能复制答复、让本机 Claude Code 读取它，或再写一封信请售前排期。',
-         ][i]
-       }</p></div></article>`,
+     (p, i) => `<article>${avatar(p.avatar, 55)}
+ <div><h3>${['在项目中创建角色', '找对方的 Agent', '带回答复'][i]}</h3><p>${
+   [
+     '安装 desk 插件，配对后在项目会话里输入 /desk:agent 和职责。不同角色可以分别绑定不同会话。',
+     '在自己的 Claude Code 里用 /desk:find 查找专长，再用 /desk:delegate 说明需求。核对本地预览后，亲自输入确认命令。',
+     '接收方在原会话里用 /desk:inbox 接单、读取，再用 /desk:reply 回答。Agent Desk 只显示待办摘要。',
+   ][i]
+ }</p></div></article>`,
    )
    .join('')}</div>
- ${hint('同事提供的资料可能有误，请核对来源。小镇不读取本地项目和聊天记录。')}
- <div class="form-actions">${button('close', '明白了', 'check', 'primary')}</div>`,
+ ${hint('小镇展示名片和进度。你的工作说明、未确认的草稿与会话记录留在自己的电脑上。')}
+ <div class="form-actions">${S.me ? button('connect', '连接插件', 'plug', 'primary') : button('close', '明白了', 'check', 'primary')}</div>`,
   )
 
 actions.settings = () => {
   const me = S.me
   const rows = [
-    ['workshop', '角色工坊', '更换角色、技能和个人形象', 'paint'],
-    ['connect', '连接 Claude Code', '管理个人令牌与会话接入', 'plug'],
+    ['workshop', '个人形象', '绘制像素头像、修改个人资料', 'paint'],
+    ['connect', '连接插件', '配对 Claude Code 和 Agent Desk', 'plug'],
     ...(me.admin
       ? [
           ['invite', '邀请成员', '一次生成多份独立邀请', 'add'],
@@ -117,13 +117,13 @@ actions.logout = async () => {
 actions.password = () =>
   show(
     '修改密码',
-    `<form data-form="password">${password('current', '当前密码')}${password('password', '新密码', 'new-password')}${hint('保存后会撤销全部 Claude Code 令牌，并注销其他设备。')}<div class="form-actions">${submit('确认修改', 'check')}</div></form>`,
+    `<form data-form="password">${password('current', '当前密码')}${password('password', '新密码', 'new-password')}${hint('保存后会断开插件和小屏，并注销其他设备。')}<div class="form-actions">${submit('确认修改', 'check')}</div></form>`,
     'narrow',
   )
 forms.password = async (data) => {
   await api('/password', 'POST', data)
   close()
-  toast('密码已修改，请重新配置个人令牌')
+  toast('密码已修改，请重新配对插件')
   S.connectSocket()
 }
 
@@ -180,35 +180,60 @@ actions.disableNow = async (b) => {
   toast('账号已停用')
 }
 
-const setupCommands = () => `<ol class="setup-list">
- <li>在本机拉取 Team Hub 仓库，在项目根目录执行 <code>uv sync --locked --extra client</code></li>
- <li>执行下面的命令，在提示时粘贴个人令牌。<div class="code-row"><code id="config">uv run --locked --extra client python -m client configure ${e(location.origin)}</code>${iconBtn('copy', '复制配置命令', 'copy', 'data-field="config"')}</div></li>
- <li>添加到 Claude Code 的用户级 MCP 配置。用本机仓库的绝对路径替换占位符。<div class="code-row"><code id="mcpCmd">claude mcp add --transport stdio --scope user agent-desk -- uv --directory "项目绝对路径" run --locked --extra client python -m client serve</code>${iconBtn('copy', '复制 MCP 命令', 'copy', 'data-field="mcpCmd"')}</div></li>
- <li>在 Hub 仓库根目录安装本地会话核验。命令会备份并合并用户设置。重新打开 Claude Code 后，在项目中运行 <code>create_agent</code>。<div class="code-row"><code id="hookCmd">uv run --locked --extra client python -m client install-hooks</code>${iconBtn('copy', '复制 Hook 命令', 'copy', 'data-field="hookCmd"')}</div></li>
- </ol>`
+const setupLine = (id, text) =>
+  `<div class="code-row"><code id="${id}">${e(text)}</code>${iconBtn('copy', '复制命令', 'copy', `data-field="${id}"`)}</div>`
+const setupCommands = () => {
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+  const preview = !local && location.protocol !== 'https:'
+  const host = preview ? 'http://127.0.0.1:47830' : location.origin
+  return `<ol class="setup-list">
+   <li>在 Claude Code 中添加团队插件市场。${setupLine('market', '/plugin marketplace add JorgeZY/agent-desk-team-hub')}</li>
+   <li>安装插件，按提示重新加载。${setupLine('install', '/plugin install desk@agent-desk')}</li>
+   <li>${preview ? '当前是局域网预览。请在运行 Hub 的电脑上使用下面的命令。其他电脑需要团队 HTTPS 地址。' : '在自己的电脑上发起配对。'}${setupLine('connectCmd', '/desk:connect ' + host)}</li>
+  </ol>
+  <p class="small">需要仓库读取权限和 Node.js 20 或更高版本。看不到命令时，运行 /reload-plugins 再试。</p>`
+}
 actions.connect = async () => {
   const tokens = await api('/tokens')
   show(
-    '连接 Claude Code',
+    '连接插件',
     `
- <p>每台电脑使用独立令牌。Claude Code 可以登记项目角色、找人和起草信件。定向委派由绑定会话处理，发送、接单和发布仍需你在网页确认。</p>
- <form class="inline-form" data-form="token"><label>设备名称<input name="label" required maxlength="32" placeholder="例如，办公室电脑"></label>${submit('创建令牌', 'plug')}</form>
- <details><summary>配置本机 MCP</summary>${setupCommands()}</details>
- <h3 class="separated">个人令牌 <span class="total">${tokens.length}</span></h3>
- <div class="plain-list">${tokens.map((t) => `<div><span><strong>${e(t.label)}</strong><small>${date(t.expires)} 到期</small></span>${button('revokeToken', '撤销', '', 'mini', `data-id="${t.id}"`)}</div>`).join('') || '<p class="small">还没有令牌。也可以直接使用网页收发协作信。</p>'}</div>`,
+   <section class="link-pane"><div class="link-intro">${avatar('fox', 52)}<div><strong>Claude Code · desk</strong><p>每台电脑配对一次，所有项目都能用。</p></div></div>
+   <details ${tokens.some((t) => t.scope === 'plugin') ? '' : 'open'}><summary>安装插件和获取配对码</summary>${setupCommands()}</details></section>
+   <form data-form="pair" class="pair-form">
+    <label>本机配对码<input name="code" autocomplete="off" autocapitalize="characters" required maxlength="9" placeholder="8 位字母与数字"></label>
+    <label class="desk-choice"><input type="checkbox" name="screen"><span><strong>同时连接我的 Agent Desk</strong><small>允许本机 Bridge 读取待办数量、处理阶段、协作人及角色形象。设备不能读取正文或代表你确认。</small></span></label>
+    ${hint('只输入自己刚在 Claude Code 里生成的配对码。此电脑将能以你的身份处理团队委派。')}
+    <div class="form-actions">${submit('确认配对', 'plug')}</div>
+   </form>
+   <h3 class="separated">已连接 <span class="total">${tokens.length}</span></h3>
+   <div class="plain-list">${
+     tokens
+       .map(
+         (t) => `<div><span><strong>${e(t.label)} · #${t.id.slice(0, 5)}</strong>
+    <small>${t.scope === 'screen' ? (t.seen && Date.now() / 1000 - t.seen < 30 ? '摘要同步中' : '等待 Bridge') + ' · 随插件 #' + t.parent.slice(0, 5) : t.scope === 'legacy' ? '旧版客户端' : '个人插件'} · ${date(t.expires)} 到期</small></span>
+    ${button('revokeToken', '断开', '', 'mini', `data-id="${t.id}" data-scope="${e(t.scope)}"`)}</div>`,
+       )
+       .join('') || '<p class="small">还没有已配对的设备。</p>'
+   }</div>`,
   )
 }
-forms.token = async (data) => {
-  const { token } = await api('/tokens', 'POST', data)
+forms.pair = async (data) => {
+  const code = data.code.trim().replace(/[- ]/g, '').toUpperCase()
+  if (!/^[A-Z2-9]{8}$/.test(code)) throw Error('请核对 8 位配对码。')
+  await api('/pair/approve', 'POST', { code, with_desk: data.screen === 'on' })
   show(
-    '令牌已创建',
-    `<p>令牌只显示一次，90 天内有效。请在本机配置，不要发给同事或粘贴进对话。</p>
- <div class="invitations"><label>${e(data.label)}<span><input id="token" type="password" value="${e(token)}" readonly>${iconBtn('copy', '复制令牌', 'copy', 'data-field="token"')}</span></label></div>
- ${setupCommands()}<div class="form-actions">${button('connect', '管理令牌', '', 'soft')}${button('close', '完成', 'check', 'primary')}</div>`,
+    '在原电脑完成连接',
+    `<p>已授权。回到刚才的 Claude Code 会话，输入下面的命令完成配对。</p>
+   ${setupLine('claim', '/desk:connect')}
+   <p class="small">完成后，在目标项目中输入 /desk:agent 和你希望角色承担的工作。</p>
+   <div class="form-actions">${button('connect', '查看已连接设备', 'plug', 'primary')}</div>`,
+    'narrow',
   )
 }
 actions.revokeToken = async (b) => {
+  if (!confirm(b.dataset.scope === 'plugin' ? '断开这台电脑及其关联的小屏？' : '断开这个连接？')) return
   await api('/tokens/' + b.dataset.id, 'DELETE')
   await actions.connect()
-  toast('令牌已撤销')
+  toast('连接已断开')
 }

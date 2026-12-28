@@ -65,11 +65,17 @@ class Principal:
     kind: str
     credential: str
     route: str | None = None
+    scope: str = ""
 
     def bound(self) -> str:
         if self.kind != "agent" or not self.route:
             raise HTTPException(403, "请在已接入的 Claude Code 项目会话中操作")
         return self.route
+
+    def plugin(self):
+        if self.kind != "agent" or self.scope != "plugin":
+            raise HTTPException(403, "请使用已配对的 Claude Code 插件")
+        return self.bound()
 
     def human(self):
         if self.kind != "browser":
@@ -81,16 +87,19 @@ class Principal:
             raise HTTPException(403, "仅管理员可操作")
 
 
-def authenticate(db, secret: str | None, kind: str) -> Principal:
+def authenticate(db, secret: str | None, kind: str, *, screen=False) -> Principal:
     if secret and len(secret) <= 96:
         user = db.execute(
-            """SELECT m.id,m.admin,c.id AS credential FROM members m
-               JOIN credentials c ON m.id=c.member WHERE m.active=1 AND c.digest=?
+            """SELECT m.id,m.admin,c.id AS credential,x.scope FROM members m
+               JOIN credentials c ON m.id=c.member LEFT JOIN connections x ON x.credential=c.id
+               WHERE m.active=1 AND c.digest=?
                AND c.kind=? AND c.expires>?""",
             (digest(secret), kind, now()),
         ).fetchone()
-        if user:
-            return Principal(user["id"], bool(user["admin"]), kind, user["credential"])
+        if user and (user["scope"] == "screen") == screen:
+            return Principal(
+                user["id"], bool(user["admin"]), kind, user["credential"], scope=user["scope"] or ""
+            )
     raise HTTPException(401, "请重新登录或检查个人令牌")
 
 
@@ -109,14 +118,20 @@ def identify(request: Request, db) -> Principal:
     return authenticate(db, request.cookies.get(COOKIE), "browser")
 
 
-def issue(db, member, kind, label):
+def issue(db, member, kind, label, *, scope=None, parent=None):
     at = now()
-    raw = ("desk_" if kind == "agent" else "web_") + secrets.token_urlsafe(32)
+    prefix = {"plugin": "plug_", "screen": "screen_"}.get(scope)
+    raw = (prefix or ("desk_" if kind == "agent" else "web_")) + secrets.token_urlsafe(32)
     life = AGENT_LIFE if kind == "agent" else BROWSER_LIFE
+    key = uid()
     db.execute(
         "INSERT INTO credentials VALUES (?,?,?,?,?,?,?)",
-        (uid(), digest(raw), member, kind, label, at, at + life),
+        (key, digest(raw), member, kind, label, at, at + life),
     )
+    if scope:
+        db.execute(
+            "INSERT INTO connections(credential,scope,parent) VALUES(?,?,?)", (key, scope, parent)
+        )
     return raw
 
 

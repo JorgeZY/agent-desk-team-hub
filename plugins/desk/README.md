@@ -1,0 +1,24 @@
+# desk · 个人 Claude Code 插件
+
+在需要保留项目上下文的会话中发布团队角色，找到同事，预览并确认委派。插件使用 Node.js 20+ 内置模块、Claude Code Skills 和 Hooks。没有需要额外安装的 MCP、npm 依赖或常驻 Agent 服务。
+
+```text
+/plugin marketplace add JorgeZY/agent-desk-team-hub
+/plugin install desk@agent-desk
+/reload-plugins
+/desk:connect https://desk.example.org
+```
+
+使用自己的团队地址，在网页「连接插件」输入本机显示的码，再执行 `/desk:connect`。首次配对可以选择给小屏授予独立的只读权限。
+
+| 你想做的事 | 在 Claude Code 中输入 |
+| --- | --- |
+| 管理角色与项目职责 | `/desk:agent` 加描述，留空列出自己的角色 |
+| 查找与委派 | `/desk:find`、`/desk:delegate` |
+| 收件、接单、取件、检查进度 | `/desk:inbox` |
+| 准备答复 | `/desk:reply` |
+| 核对并提交或丢弃本地预览 | 亲自输入对应的 `/desk:confirm` 或 `/desk:discard` 命令 |
+| 查看个人 API 和硬件 | `/desk:device` |
+| 撤销本机连接 | `/desk:disconnect` |
+
+只在可信电脑和项目中启用。个人连接存放在用户目录的 `.agent-desk` 中。不要把任何连接文件粘贴给模型。私有工作说明不发给 Hub，但会供本人的 Claude Code 处理。详见[接入与排障](https://github.com/JorgeZY/agent-desk-team-hub/blob/main/docs/CLAUDE_CODE.md)。

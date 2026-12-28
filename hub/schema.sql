@@ -109,4 +109,31 @@ CREATE TABLE IF NOT EXISTS letter_routes (
   origin TEXT
 );
 CREATE INDEX IF NOT EXISTS agent_box ON letter_routes(agent_id);
-PRAGMA user_version=2;
+-- v3. No plaintext pairing codes or client secrets are retained by the service.
+CREATE TABLE IF NOT EXISTS pairing (
+  claim TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  expires INTEGER NOT NULL,
+  approved_by TEXT REFERENCES credentials(id) ON DELETE CASCADE,
+  with_desk INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS connections (
+  credential TEXT PRIMARY KEY REFERENCES credentials(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL CHECK(scope IN ('plugin','screen')),
+  parent TEXT REFERENCES credentials(id) ON DELETE CASCADE,
+  seen INTEGER NOT NULL DEFAULT 0
+);
+-- Revoking a plugin also revokes its optional display credential.
+CREATE TRIGGER IF NOT EXISTS disconnect_screen BEFORE DELETE ON credentials
+BEGIN
+  DELETE FROM credentials WHERE id IN
+    (SELECT credential FROM connections WHERE parent=OLD.id);
+END;
+CREATE TABLE IF NOT EXISTS plugin_mail (
+  letter TEXT PRIMARY KEY REFERENCES letters(id) ON DELETE CASCADE
+);
+-- Existing roles can opt in from their original project without changing the binding.
+CREATE TABLE IF NOT EXISTS plugin_agents (
+  agent TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE
+);
+PRAGMA user_version=3;

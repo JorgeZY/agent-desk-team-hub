@@ -8,16 +8,16 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, FastAPI, Query, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, agents, desk, letters
+from . import accounts, agents, desk, letters, plugin
 from . import models as m
 from .db import Store, expire, now
-from .security import RateLimit, identify
+from .security import RateLimit, authenticate, identify
 from .transport import Guard, Presence, changes, clean_origin
 
 WEB = Path(__file__).parent / "web"
@@ -26,6 +26,13 @@ router = APIRouter()
 
 @router.get("/desk")
 def desk_preview(request: Request):
+    auth = request.headers.get("authorization", "")
+    if auth.startswith("Bearer screen_"):
+        with request.app.state.store.connect(write=True) as db:
+            user = authenticate(db, auth[7:], "agent", screen=True)
+            request.app.state.limiter.check("screen", user.credential, 24)
+            db.execute("UPDATE connections SET seen=? WHERE credential=?", (now(), user.credential))
+            return desk.preview(db, user)
     with request.app.state.store.connect() as db:
         return desk.preview(db, identify(request, db))
 
@@ -52,6 +59,12 @@ def detail(request: Request, letter: m.ID):
 def write(request, operation, *args):
     with request.app.state.store.connect(write=True) as db:
         user = identify(request, db)
+        if user.scope == "plugin" and operation not in (
+            agents.create,
+            agents.edit,
+            letters.read_by_session,
+        ):
+            raise HTTPException(403, "插件只可提交本人确认后的会话操作")
         request.app.state.limiter.check("letters", user.id, 120)
         # Deadline is evaluated again inside this write lock, including after a long idle.
         expire(db, now())
@@ -132,7 +145,7 @@ async def lifespan(app):
 def create_app(folder=None, origin=None):
     app = FastAPI(
         title="Agent Desk Team Hub",
-        version="0.2.0",
+        version="0.3.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -146,6 +159,7 @@ def create_app(folder=None, origin=None):
     state.secure = state.origin.startswith("https://")
     app.add_middleware(Guard, origin=state.origin)
     app.include_router(accounts.router, prefix="/api/v1")
+    app.include_router(plugin.router, prefix="/api/v1")
     app.include_router(router, prefix="/api/v1")
     app.add_api_websocket_route("/api/v1/events", changes)
 

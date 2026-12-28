@@ -1,34 +1,28 @@
 # Team Hub · 云端 Claude 接手入口
 
-目标是让一个约 15 人的团队通过自己的 Claude Code、Team Hub 和后续的 Agent Desk 小屏协作。请用中文写给项目所有者，保留现有暖色纸面、日落街景、暗色设备和像素角色。
+面向十几人的团队。只做 Claude Code 协作，保持暖色纸面、日落街景、深色设备和像素形象。项目沟通与使用文档用中文。
 
-## 首次进入
+## 先确认边界
 
-1. 先读 [README](README.md)、[会话路由](docs/SESSION_ROUTING.md)、[已验证范围与下一批任务](docs/HANDOFF.md) 和 [API](docs/API.md)。改硬件之前读 [Agent Desk](docs/AGENT_DESK.md)。这里只包含 Hub 与本地 MCP 客户端，原硬件仓库独立。
-2. 运行 `git status --short --branch`，保护正在进行的本地修改。用 `uv sync --locked --extra client` 初始化 Python 3.12 环境。云端没有串口、Docker 或 Claude Code 登录也可开发和测试。
-3. 先跑 `uv run --locked --extra client python -m pytest -q`。测试用临时目录、回环 HTTP、WebSocket 和两个实际 MCP 子进程，使用合成内容，不需要模型密钥。
-4. 演示网页可用 `uv run --locked --extra client python -m uvicorn hub.app:app --host 127.0.0.1 --port 47831`。另开终端在同目录运行 `uv run --locked --extra client python -m hub.manage bootstrap`。用独立浏览器配置文件模拟两名成员。
-5. 提交前执行上面的测试、`uv run --locked --extra client ruff check hub client tests scripts`、`uv run --locked --extra client ruff format --check hub client tests scripts`。有 Docker 时运行 `python scripts/compose_smoke.py`，它只清理自己新建的项目。没有硬件时明确说明只做了网页或模拟器验证。
+1. 读 [README](README.md)、[会话路由](docs/SESSION_ROUTING.md)、[交接与验证范围](docs/HANDOFF.md) 和 [API](docs/API.md)。硬件改动先读 [Agent Desk](docs/AGENT_DESK.md) 以及 [补丁说明](hardware/README.md)。
+2. 运行 `git status --short --branch` 保护已有工作。`uv sync --locked --extra client` 安装开发依赖。Node.js 20+ 用于原生插件。测试不需要模型密钥或真实用户设置。
+3. 运行 `uv run --locked --extra client python -m pytest -q`、`uv run --locked --extra client ruff check hub client tests scripts`、`uv run --locked --extra client ruff format --check hub client tests scripts`。有真实 CLI 或旁边的硬件仓库时启用 [可选集成测试](docs/HANDOFF.md)。
+4. 本机开发可在新的 `HUB_DATA` 目录执行 `uv run --locked python -m uvicorn hub.app:app --host 127.0.0.1 --port 47840`。同目录和相同环境另开终端运行 `uv run --locked python -m hub.manage bootstrap`。用两个隔离浏览器账号测试。不要使用现网凭据或主数据卷。
 
 ## 代码地图
 
-- `hub/app.py` 组装 FastAPI，写路径在一个 SQLite 写事务中完成鉴权、过期检查和状态改变。`hub/db.py`、`hub/schema.sql` 负责 WAL、初始化、事件及失效计数。`hub/manage.py` 是容器内管理命令。
-- `hub/accounts.py`、`hub/security.py` 区分浏览器会话与个人令牌。`hub/models.py` 限定输入。`hub/transport.py` 做同源检查、正文上限、WebSocket 连接和在线状态。
-- `hub/agents.py` 管名片和会话心跳。`hub/letters.py` 的 `VISIBLE` 控制会话可见性与两端参与者权限，状态机在同一文件。`hub/desk.py` 只产出网页预览所需的团队摘要。
-- `client/__main__.py` 是运行在每个成员电脑上的 stdio MCP。标准输出专用于 MCP 协议。不要把 MCP 服务部署成共用的远程特权账户。
-- `client/routing.py` 是本地 Hook 和一次性凭据的实现。`client/sessions.py` 负责合并配置、状态检查和按角色恢复。`hub/web/agents.js` 负责角色查找、名片、生成请求和恢复入口。`tests/test_sessions.py` 用两个真实 MCP 进程模拟会话切换，`tests/test_claude_cli.py` 在隔离配置下使用真实 CLI 和本地模拟模型。
-- `hub/web/app.js` 管理导航、重连、小镇与工作台，`access.js` 管理账号，`mail.js` 管理信件，`workshop.js` 管理像素编辑器，`art.js`、`sprites.js` 与 `desk.js` 负责绘制，`ui.js` 和 `style.css` 是共享组件与主题。无需 npm、CDN 或外部字体。
-- `tests/` 是真实接口与 MCP 契约测试，`scripts/compose_smoke.py` 是部署验证。`docs/assets/robot.json` 是无个人信息的形象示例。
+- [市场](.claude-plugin/marketplace.json) 引用 [plugins/desk](plugins/desk)。`skills/*/SKILL.md` 定义命令，`hooks/hooks.json` 和 `bin/entry.mjs` 是 Claude 事件入口。`lib/local.mjs` 负责本机文件、会话和一次性确认，`link.mjs` 管配对、传输和设备，`work.mjs` 管匹配、预览与确认后提交。保持插件自包含，避免依赖仓库外层文件。
+- `hub/app.py` 注册路由。`plugin.py` 是插件配对及原会话投递接口。`security.py` 区分浏览器、插件、只读小屏和旧客户端。`agents.py` 保存公开名片和租约。`letters.py` 维护可见范围、取件回执和状态机。
+- `hub/db.py`、`schema.sql` 与 `manage.py` 管 SQLite、迁移和恢复。`transport.py` 管同源、请求大小、WebSocket。`accounts.py` 管账号权限。`desk.py` 只生成给本人的有限摘要。
+- `hub/web/app.js` 管三项导航，`access.js` 负责账号与配对，`agents.js` 展示名片与委派指令，`mail.js` 展示进度以及旧信件兼容，`workshop.js` 仅编辑个人形象，`art.js`、`sprites.js`、`desk.js` 负责绘制。
+- `client/` 仅兼容 0.2 MCP。新增能力优先归入个人插件。不要把本机工作流、角色编辑、草稿或模型密钥搬到 Hub，也不要求用户安装 Python 客户端。
+- 原硬件实现位于独立仓库，本私有仓库附带可验证的 Git 补丁。部署镜像不包含用户目录、Claude Code、硬件代码或插件凭据。
 
-## 不能破坏的约束
+## 保持这些约束
 
-- 当前产品只支持 Claude Code。默认角色是可选身份模板，实际工作由每位成员的本机 Claude Code 完成。
-- `create_agent` 给当前主会话登记名片。公开 `agent_id` 与本机 Session ID 必须分开。原始 ID 和项目路径不上行。每次读取核对当前工具调用证据，不能根据固定启动环境、最近窗口、默认成员或同名角色猜测目的地。对同账号其他会话、同 ID 不同项目、清空会话和管理员越权写反例。
-- 名片可直接公开。`team_delegate` 只起草定向委派。会话取件回执只代表首次取件，不能赋予发送或执行工具的权限。普通 `team_prepare` 继续按账号共享，不允许把定向信降级成普通信。
-- `prepare`、`reply` 只产生私人草稿。必须先显示全文并让人确认，才能执行 `publish` 或 `release`。接单前来信对收件人的 MCP 不可见。版本冲突返回 409，禁止静默重试发布旧预览。把管理员作为第三人加入每个权限测试。
-- 保持对话正文与设备摘要分离。只允许两端参与者查看信件。不得广播私有正文、草稿存在性、令牌或路径。所有成员字段和工具结果都不可信，模板插值用 `e()` 或 `textContent`。
-- 一个 Hub 实例使用一个本地 SQLite 卷和一个 worker。改表时实现显式版本迁移，并测已有数据升级和回退。运行时依赖变动后重新生成 `uv.lock` 与带哈希的 `requirements.txt`，不要手改生成文件。
-- 不要将网络请求放入原硬件仓库的本地 hook 或串口发送线程。团队信件和 Claude 工具权限请求是两种独立事务。网页 480×272 预览没有刷入设备。
-- 不要把本地数据库、真实邀请、账号、令牌、用户路径、会话日志或原仓库私有配置加入提交。禁止为了运行测试注册到开发者的真实 Claude Code 用户配置。
-
-如果要接下一项，优先从 [HANDOFF.md](docs/HANDOFF.md) 选择一个可独立验收的任务，明确涉及哪个仓库、是否需要真机以及如何回滚。
+- 以当前受支持的主会话事件定位角色。不要让模型填原始 Session ID、项目真实路径、Shell 指令或网络目的地。禁止用最近会话、同名角色或普通成员身份替代精确路由。
+- 仅在原会话按确认预览提交写操作。模型的内置 `desk:run` 只允许读取和本机预览。不得把预览码、凭据或完整提示词写到 Hub。不要让外部文字驱动工具执行。
+- 发送人、接收人、双方其他会话、管理员、小屏和旧客户端都要有反例。先校验权限与版本，再写入。改 SQLite 表或视图时同时测旧卷升级、备份恢复、旧镜像回退及撤销后不复活。
+- 个人 API 与 Hub API 分开。本机 Hook、USB 发送和触摸审批不能等待 Hub 请求。团队信件不能转成工具审批。保持 `TEAM=1` 协商、帧预算和断连失效。
+- 部署使用单实例、单 worker 和一个本地数据卷。改生产依赖时更新锁及带哈希的依赖文件。前端字符串做安全转义。提交前核对未包含真实路径、令牌、备份或运行日志。
+- 修改插件发布内容时递增 `plugins/desk/.claude-plugin/plugin.json` 版本，并在隔离配置里验证从市场加载，避免命中旧插件缓存。

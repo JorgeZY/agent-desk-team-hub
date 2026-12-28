@@ -27,10 +27,12 @@ def card(row, user):
         "paused": bool(row["paused"]),
         "online": bool(row["lease"] and row["seen"] > now() - LEASE_SECONDS),
         "here": user.id == row["owner"] and user.route == row["binding"],
+        "plugin_ready": bool(row["plugin_ready"]),
     }
 
 
-SELECT = """SELECT a.*,m.name AS owner_name FROM agents a
+SELECT = """SELECT a.*,m.name AS owner_name,
+            EXISTS(SELECT 1 FROM plugin_agents pa WHERE pa.agent=a.id) AS plugin_ready FROM agents a
             JOIN members m ON m.id=a.owner AND m.active=1"""
 
 
@@ -63,6 +65,13 @@ def values(body, avatar):
     )
 
 
+def published(db, user, agent_id):
+    if user.scope == "plugin":
+        db.execute("INSERT OR IGNORE INTO plugin_agents VALUES(?)", (agent_id,))
+    alert(db, EVERYONE)
+    return card(db.execute(SELECT + " WHERE a.id=?", (agent_id,)).fetchone(), user)
+
+
 def create(db, user: Principal, body: m.Agent):
     route = user.bound()
     self_avatar = db.execute("SELECT avatar FROM members WHERE id=?", (user.id,)).fetchone()[0]
@@ -76,6 +85,8 @@ def create(db, user: Principal, body: m.Agent):
         )
         if found["binding"] != route or old != values(body, found["avatar"]):
             raise HTTPException(409, "该名称已被你的其他角色使用，请换名或在原会话修改")
+        if user.scope == "plugin" and not found["plugin_ready"]:
+            return published(db, user, found["id"])
         return card(found, user)
     if db.execute("SELECT count(*) FROM agents WHERE owner=?", (user.id,)).fetchone()[0] >= 32:
         raise HTTPException(409, "每人最多可创建 32 个项目角色")
@@ -86,14 +97,15 @@ def create(db, user: Principal, body: m.Agent):
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (agent_id, user.id, route, *fields, at, at, user.credential),
     )
-    alert(db, EVERYONE)
-    return card(db.execute(SELECT + " WHERE a.id=?", (agent_id,)).fetchone(), user)
+    return published(db, user, agent_id)
 
 
 def edit(db, user, agent_id, body: m.EditAgent):
     row = db.execute(SELECT + " WHERE a.id=? AND a.owner=?", (agent_id, user.id)).fetchone()
     if not row or user.kind != "browser" and row["binding"] != user.route:
         raise HTTPException(404, "无权编辑此 Agent")
+    if row["plugin_ready"] and user.scope != "plugin":
+        raise HTTPException(403, "请在角色原会话使用 /desk:agent 修改")
     if row["version"] != body.version:
         raise conflict()
     if db.execute(
@@ -106,8 +118,7 @@ def edit(db, user, agent_id, body: m.EditAgent):
            paused=?,version=version+1 WHERE id=?""",
         (*values(body, row["avatar"]), body.paused, agent_id),
     )
-    alert(db, EVERYONE)
-    return card(db.execute(SELECT + " WHERE a.id=?", (agent_id,)).fetchone(), user)
+    return published(db, user, agent_id)
 
 
 def target(db, agent_id, recipient, version=None):
@@ -125,13 +136,15 @@ def pulse(db, user):
     """Renew only the calling session. Return an aggregate, never team-supplied text."""
     binding = user.bound()
     at = now()
-    rows = db.execute(
-        "SELECT seen,lease FROM agents WHERE owner=? AND binding=?", (user.id, binding)
-    ).fetchall()
+    plugin = user.scope == "plugin"
+    where = """owner=? AND binding=? AND
+               EXISTS(SELECT 1 FROM plugin_agents pa WHERE pa.agent=agents.id)=?"""
+    args = (user.id, binding, plugin)
+    rows = db.execute("SELECT seen,lease FROM agents WHERE " + where, args).fetchall()
     if rows:
         db.execute(
-            "UPDATE agents SET seen=?,lease=? WHERE owner=? AND binding=?",
-            (at, user.credential, user.id, binding),
+            "UPDATE agents SET seen=?,lease=? WHERE " + where,
+            (at, user.credential, *args),
         )
         if any(not r["lease"] or r["seen"] <= at - LEASE_SECONDS for r in rows):
             alert(db, EVERYONE)
@@ -139,11 +152,13 @@ def pulse(db, user):
         """SELECT count(*) OVER () AS pending,l.id FROM letter_routes r JOIN letters l ON l.id=r.letter
            JOIN agents a ON a.id=r.agent_id
            LEFT JOIN replies d ON d.letter=l.id
-           WHERE (l.recipient=? AND a.binding=? AND l.state='accepted' AND d.letter IS NULL)
-              OR (l.sender=? AND r.origin=? AND l.state='replied')
+           WHERE EXISTS(SELECT 1 FROM plugin_mail p WHERE p.letter=l.id)=?
+           AND ((l.recipient=? AND a.binding=? AND d.letter IS NULL AND
+                   (l.state='accepted' OR (? AND l.state='open')))
+              OR (l.sender=? AND r.origin=? AND l.state='replied'))
            ORDER BY (SELECT h.rowid FROM history h WHERE h.letter=l.id AND h.version=l.version) DESC
            LIMIT 1""",
-        (user.id, binding, user.id, binding),
+        (plugin, user.id, binding, plugin, user.id, binding),
     ).fetchone()
     if not head:
         return {"bound": len(rows), "pending": 0}

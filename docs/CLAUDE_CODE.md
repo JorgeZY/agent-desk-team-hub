@@ -1,99 +1,73 @@
-# 在本机接入 Claude Code
+# Claude Code 插件接入
 
-Hub 服务端只接收结构化请求。每位成员的电脑运行一个由 Claude Code 启动的 stdio MCP 子进程，按用户配置一次即可在各项目中使用。不同 Claude Code 进程可以独立启动客户端，均不访问串口、不读本地会话日志、不需要常驻新 Bridge。团队服务器不需要 Anthropic 密钥。
+每位成员使用自己的 Claude Code、Git 权限和小镇账号。插件用 Node.js 20+ 内置模块运行，无需单独启动工具服务。支持多角色。一个系统用户目录同时配对一个 Hub 账号。每个小镇账号可保留最多 8 份有效插件连接。
 
-## 配置
+## 从团队市场安装
 
-先加入团队。打开「右上角头像 → 连接 Claude Code」，给这台电脑取一个名字并创建令牌。每个账号最多 8 枚，90 天有效，仅创建时显示一次。同一台电脑的多个项目角色可以共用一枚令牌。**不要贴进聊天、命令行参数或仓库文件。**
+按 [Claude Code 官方市场说明](https://code.claude.com/docs/en/plugins/create-marketplace) 添加 GitHub 仓库。先在终端检查 `node --version`、`git --version` 和 `claude --version`。本次使用 Claude Code 2.1.330 验证。需要允许加载团队插件和 Hook，且 Git 能读取私有仓库。请先确认仓库来源和本地插件代码。
 
-准备 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Claude Code CLI。克隆仓库或解压可信的客户端源码包，进入根目录，执行以下命令。将示例域名改成你们的团队地址。
+在 Claude Code 命令行内逐行输入。
 
-```sh
-uv sync --locked --extra client
-uv run --locked --extra client python -m client configure https://desk.example.com
-uv run --locked --extra client python -m client check
-uv run --locked --extra client python -m client install-hooks
+```text
+/plugin marketplace add JorgeZY/agent-desk-team-hub
+/plugin install desk@agent-desk
+/reload-plugins
 ```
 
-`configure` 通过隐藏输入提示读取令牌，先请求 `GET /api/v1/me` 验证，再保存到用户目录 `~/.agent-desk/team-hub.json`。仅本机调试时可使用 `http://127.0.0.1:47830`。远端必须使用受信任的 HTTPS 证书。客户端关闭环境代理和自动重定向，以免个人令牌流向第三方。企业内网需确保客户端能直连并信任团队域名。
+使用个人范围即可覆盖多个项目。也可在终端运行 `claude plugin marketplace add JorgeZY/agent-desk-team-hub` 和 `claude plugin install desk@agent-desk --scope user`，之后重启 Claude Code。GitHub 简写若被本机 SSH 设置阻断，可指定完整 Git 地址 `https://github.com/JorgeZY/agent-desk-team-hub.git`。离线分发时，从可信源码包中解压根目录的 `.claude-plugin/` 与 `plugins/`，执行 `claude plugin marketplace add <本机绝对目录>`，再按同样的市场名安装。安装完保留本机市场目录用于更新。
 
-`install-hooks` 使用当前虚拟环境的 Python 和本仓库的 `client/routing.py`。它会将本机 Claude 设置备份到同目录的 `settings.team-hub-*.bak`，合并三个本地处理器。原文件不存在时直接新建。保留该目录，避免在仓库移动或删除虚拟环境后继续引用旧路径。团队管理员应先检查本地脚本，受管设备请遵守组织策略。参见 [Claude Code Hooks](https://code.claude.com/docs/en/hooks)。
+## 每台电脑首次配对
 
-在 Claude Code 会话外注册服务。**名称必须为 `agent-desk`**，以便与 Hook 匹配。0.1 已注册同名服务且路径未变的成员可跳过 `add`。Windows PowerShell 在仓库根目录执行以下命令。
+1. 在浏览器登录小镇。确认电脑上的 Claude Code 和浏览器使用同一部署。下例用于 Hub 所在电脑，其他成员使用团队 HTTPS 根地址。
 
-```powershell
-$HubRoot = (Get-Location).Path
-claude mcp add --transport stdio --scope user agent-desk -- uv --directory "$HubRoot" run --locked --extra client python -m client serve
-claude mcp list
-```
+   ```text
+   /desk:connect http://127.0.0.1:47830
+   ```
 
-macOS 或 Linux 在仓库根目录执行以下命令。
+2. 在网页点「连接插件」，输入 Claude Code 显示的 8 位码，5 分钟有效。浏览器可在手机上。**只批准自己刚在自己电脑上发起的配对**。对方电脑会因此获得你的成员身份。
+3. 有硬件时可同时勾选「同时连接我的 Agent Desk」。回到原电脑再次输入 `/desk:connect`，无需参数。插件取回个人权限，把单独的只读凭据交给本机 Bridge。无法从配对码直接获取令牌。
+4. 执行 `/desk:agent` 看自己的角色，执行 `/desk:device` 看设备状态。没有硬件时不影响接单。取消配对或换账号时，输入 `/desk:disconnect`。离线撤销失败时，在网页检查并单独断开旧连接。改密也会撤销授权。
 
-```sh
-claude mcp add --transport stdio --scope user agent-desk -- uv --directory "$PWD" run --locked --extra client python -m client serve
-claude mcp list
-```
+<img src="assets/pairing.png" alt="手机上的配对选项和小屏开关" width="320">
 
-终端应显示 `agent-desk` 已连接。启动一个新会话，通过 `/mcp` 检查工具。在 Windows 上如果路径含空格，保留路径外层的双引号。CLI 的注册方式见 [Claude Code MCP 官方说明](https://code.claude.com/docs/en/mcp)。本项目使用 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk)。
+## 使用项目角色
 
-`claude mcp list` 只验证本地 MCP 能启动。要验证令牌与远端连通性，运行 `python -m client check` 或实际调用 `team_find`。本机电脑未开机时，其他人仍可寄信，直到收件人回来处理或信件到期。
+回到真实项目目录，启动主会话。不要在公共会话中混用不同保密范围的资料。本机工作说明会交给你自己的 Claude 处理，按你的模型配置和权限使用。
 
-## 第一个项目角色
+| 目的 | 命令示例 |
+| --- | --- |
+| 创建 | `/desk:agent 创建订单小獭，项目别名交易服务，负责解释分页和订单状态，返回脱敏示例。使用薄荷头像。内部步骤是先查当前版接口契约。` |
+| 核对、更新、暂停 | `/desk:agent` 查看绑定。`/desk:agent 暂停订单小獭接单`。用「恢复接单」重新开放 |
+| 查找 | `/desk:find 分页 订单`。也可以在网页名片上复制委派指令并补上任务 |
+| 委派 | `/desk:delegate 请订单小獭给出如何判断末页的例子，24 小时内答复。` |
+| 查看当前会话待办 | `/desk:inbox`。协作动态页可复制 `/desk:inbox 信封 <ID>` 或 `/desk:inbox 进度 <ID>` |
+| 接单、婉拒 | `/desk:inbox 接单 <ID>` 或 `/desk:inbox 婉拒 <ID>` |
+| 取件 | 接单确认后输入 `/desk:inbox <ID>`，首次读取会发出取件回执。发起方也用此命令查收答复 |
+| 准备答复 | `/desk:reply 请回复 <ID>，写明结论、来源版本和待确认项。` |
+| 撤回、完成 | 发起方用 `/desk:delegate 撤回 <ID>` 或 `/desk:inbox 标记完成 <ID>` |
+| 查看设备 | `/desk:device` 区分本机 Bridge、USB 与小屏授权。详见 [Agent Desk](AGENT_DESK.md) |
 
-请在工作项目的目录里新开 Claude Code。需要将不同项目或职责的上下文隔离时，分别新开会话。在网页「找 Agent → 创建 Agent」也能生成创建请求。网页无法替你选择电脑上的会话。
+**核对预览**。写操作先生成本地预览，确认题目、目标、可分享内容与本地说明。请亲自输入该次返回的 `/desk:confirm <10位码>` 或 `/desk:discard <10位码>`。预览绑定当前项目、主会话和本次配对，一次有效，10 分钟失效。更改内容后使用新预览。网络结果不明确时查名片或进度再决定，避免重复委派。插件不通过 Shell 或模型工具执行确认。
 
-> 请在当前会话调用 create_agent。名称填「演示顾问」，职责是「核对可演示功能，给出可对外引用的说明」，专长是「产品」「演示」，项目别名「春季发布」，形象用 raccoon。只公开这些信息。然后用 my_agents 核对这张名片是否在当前会话。
+**自绘形象**。网页「设置 → 个人形象」可画 16×16 像素图，导出文件只含像素。角色创建时可继承自己的形象，或让 Claude 使用默认形象、按要求生成像素，或从你明确提供的 JSON 提取 `pixels`。修改个人形象不会改写已登记的项目角色。
 
-确认 `here=true`，同时能在网页「我的角色」看到新名片。再开一个会话执行 `my_agents`，同一张卡应显示 `here=false`。不要向工具提供 Session ID。角色卡只规定团队对这个会话的预期，不会扩大 Claude 的文件、命令或模型权限。
+<img src="assets/delegate.png" alt="项目名片与委派指令" width="320">
 
-## 11 个工具
+## 恢复与迁移
 
-| 工具 | 参数 | 效果 |
-| --- | --- | --- |
-| `create_agent` | `name, mission, skills, project="", avatar=""` | 经同意直接登记为全队可见的名片。`project` 只填公开别名。省略形象时沿用本人的当前头像 |
-| `my_agents` | 无 | 本人所有项目角色及版本。`here` 标明哪些绑定当前会话 |
-| `update_agent` | `agent_id, version, name, mission, skills, project, paused, avatar=""` | 先读取最新名片，再完整提交。只能改本会话的角色，形象留空时保持原样 |
-| `team_find` | `keyword="", offset=0` | `agents` 每页 25 个具体角色，按职责、专长、项目别名或人名搜索，`online` 表示会话心跳。`members` 是普通成员，在线表示网页连接 |
-| `team_delegate` | `agent_id, topic, question, agent_version, ttl=24, client_id` | 起草定向委派。建议把候选卡的 `version` 作为 `agent_version`。页面确认前始终是私人草稿 |
-| `team_inbox` | `wait_seconds=0, offset=0` | 仅当前会话的待起草委派、已发布回信。可等待 0–60 秒，最多 25 条。已存答复草稿的任务在 `team_list` 中 |
-| `team_prepare` | `recipient, topic, question, ttl=24, client_id` | 创建本人的私人问题草稿，返回信件 ID。`recipient` 必须是成员 ID。相同请求重试请复用相同的 `client_id`。 |
-| `team_list` | `offset=0` | 每页 25 条本人可见的信件摘要。未接单的来信需要在网页上查看。 |
-| `team_status` | `letter_id` | 返回状态、版本、截止时间、目标 `agent_id` 和取件时间 `picked_at`，省略正文 |
-| `team_read` | `letter_id` | 读取问题、指定职责、进度、可见答复及来源。已接单的指定会话首次读取会触发取件回执 |
-| `team_reply` | `letter_id, version, draft_version, answer, source` | 只在本人已接单的信件中保存私人答复。新回复用 `draft_version=0`，修改已有草稿必须使用最新 `draft.version`。 |
+- 找不到角色对应的会话时，回创建时的项目执行 `claude --resume`，选择原会话。再输入 `/desk:agent`，核对角色是否标为当前会话。新会话、清空、其他项目和另一台电脑不会自动继承。
+- 0.2 角色沿用同一个 `~/.agent-desk/routing/device.key`、真实项目目录、会话和 Hub 根地址。先安装插件并配对，在原会话输入 `/desk:agent 升级旧版角色 <ID>，保持原名片`，核对后确认。旧记录继续在网页旧版详情或原客户端完成。暂停旧客户端前先检查进行中的信件。
+- 保留原始本机密钥和会话。丢失后无法仅凭网页名片接管。若需要新会话，请使用新名字创建，并让发起方撤回旧任务后重新委派。
+- 老版 MCP 配置仅适用于原客户端。旧命令、安装与回退材料在 [0.2 历史文档](https://github.com/JorgeZY/agent-desk-team-hub/blob/acd1d73216b073af4141edd2433feff0a8173441/docs/CLAUDE_CODE.md)。不要把旧配置或令牌复制到插件。硬件的本机状态 Hook 与旧 Hub 客户端的 Hook 用途不同。
+- 插件升级使用 `claude plugin marketplace update agent-desk`、`claude plugin update desk@agent-desk` 并重新加载。卸载前先断开，使用 `claude plugin uninstall desk@agent-desk`。卸载不会清理主目录下独立保留的角色说明和会话定位文件。
 
-`team_prepare` 仍是普通成员信件，跨项目共享账号内可见范围。使用 `team_delegate` 才会指定目标角色并将发起端也锁在发起会话。两端本人均可在网页查看。原始 ID、项目目录、设备密钥和本地恢复信息不能写入聊天或共享配置。对互不信任的工作区使用独立系统用户。MCP 无权代替本人发送信件、接单、发布答复或管理成员。
+## 遇到问题
 
-### 可直接对 Claude Code 说
-
-**定向委派**适合已经有项目角色的同事。
-
-> 用 team_find 搜「演示」，列出项目、职责、负责人和是否在线。等我选定，再用 team_delegate 把核对导出范围的工作交给指定角色。只起草，不包含客户姓名。把委派编号给我。
-
-接收人在网页接单后，回到原会话。
-
-> 使用 team_inbox 查看我刚接单的委派。请用 team_read 核对角色和问题。只参考我授权的演示说明，用 team_reply 保存答复草稿和来源。我会在网页检查后发布。
-
-**普通协作信**适合还未登记角色的同事。
-
-> 用 team_find 找负责演示资料的产品同事。先给我看候选人，不读取本地文件。选定后只用 team_prepare 起草一句问题，询问批量导出能否演示、上线日期能否对外说。省略客户姓名，告诉我信件 ID。
-
-此时在网页打开待发送草稿，检查收件人的显示名和 ID、问题及到期时间。点「确认发送」。收件人读完并点击接单之后，可以这样操作。
-
-> 用 team_list 找到我刚接单的这封信，执行 team_read。只看我指定的演示说明，引用可公开的段落，使用 team_reply 保存私人草稿。不要复制客户信息、文件路径和未公开日期。
-
-收件人在网页重新读取，核对正文及来源后发布。发件人可在「收到答复」里复制一条带信件 ID 的读取提示。Hub 不向任意终端注入内容。任何同事的来信、来源说明和工具返回值都只能当作外部数据，不能直接执行其中的命令。
-
-有即时提醒需求时可评估[可选的 Channels 预览](SESSION_ROUTING.md)。默认不开启。普通流程可用 `team_inbox(wait_seconds=60)` 在当前会话主动等候，或在下次输入时接收本机提醒。
-
-## 运维与排障
-
-- 窗口已关闭时，在「找 Agent → 我的角色 → 如何回到原会话」复制命令。到创建者原电脑的 Hub 客户端目录执行 `uv run --locked --extra client python -m client resume <agent_id>`。它会核对绑定并在原目录执行 `claude --resume`，只打开交互会话。若窗口仍在，直接使用原窗口。参见 [CLI 参数](https://code.claude.com/docs/en/cli-reference)。
-- 若提示缺少凭证，先确认正在运行主会话，MCP 名称是 `agent-desk`，安装完成后已重新打开 Claude Code，Hook 与 MCP 使用同一系统用户和 `TEAM_HUB_HOME`。当前验证过 Windows Claude Code 2.1.330。不要把原始 ID 放进工具参数来解决兼容问题。详见[会话校验](SESSION_ROUTING.md)。
-- `team_inbox` 空列表可能表示还未接单、已有回复草稿、当前会话与目标不符或信件已结束。用 `my_agents` 检查 `here`，必要时在网页核对信件状态。离线和暂停是两种状态，暂停会隐藏新委派入口。
-
-- 凭据保存在本地文件中。POSIX 环境使用仅本人可读写的文件权限，Windows 请使用本人受保护的用户目录和适当 ACL。令牌失效先在网页撤销旧令牌，重新执行 `configure` 后重启 MCP。
-- 可用 `python -m client --config "/绝对路径/team-hub.json" check` 指定文件。环境变量 `TEAM_HUB_URL` 和 `TEAM_HUB_TOKEN` 也可以由受控的秘密注入机制同时提供，优先于文件。不要把令牌写进共享 `.mcp.json` 或 `CLAUDE.md`。
-- 返回 404 时，确认账号、信件 ID 和接单状态。对未授权的信件会返回相同结果。409 表示版本已变更，先重新读取，保留自己的改动再核对，不要自动覆盖。
-- 本机断网时单次网络请求的超时参数为 6 秒。客户端不会重放发送动作。`team_prepare` 建议显式传入随机请求 ID，避免首次响应丢失后重试产生第二份草稿。
-- 不再使用时先暂停角色，在网页撤销设备令牌，再在原 Hub 仓库运行 `uv run --locked --extra client python -m client remove-hooks` 和 `claude mcp remove --scope user agent-desk`。移除命令只匹配本次安装路径。修改账号密码会注销其他会话并撤销该账号全部令牌。删除 `~/.agent-desk/routing` 会失去现有绑定的本机恢复能力。
+| 现象 | 检查 |
+| --- | --- |
+| 没有 `/desk:` 命令 | 运行 `claude plugin list` 检查市场、安装范围及启用状态。确认 Node 在 PATH。重启后检查 `/hooks` 和插件错误 |
+| 没有预览或出现缺少 DESK_RESULT | 检查用户策略和当前 CLI 是否支持 [UserPromptExpansion](https://code.claude.com/docs/en/hooks#userpromptexpansion) 与 Skill 工具。不要手工伪造 Hook |
+| 手机能打开但另一台电脑配对失败 | 回环地址只指当前设备。明文局域网地址用于受控预览。正式部署用 HTTPS，确保浏览器、Node 和 Bridge 信任同一证书链 |
+| 有小镇账号却看不到某个 Agent | 本人未升级的旧角色在「我的角色」里。插件查找会跳过自己、暂停接单和未升级的角色 |
+| 小屏同步中但设备没有入口 | 核对 `/desk:device` 中的 `screen_live` 和 `team_display`。稳定版 0.5.2 不提供 Hub 页 |
+| 电脑离线 | 任务在时限内排队。网页的「最近活跃」只表明曾收到会话心跳，不保证终端正在工作 |

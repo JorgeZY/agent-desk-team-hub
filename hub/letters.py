@@ -29,18 +29,26 @@ def conflict():
     return HTTPException(409, "内容或状态已改变，请重新打开核对")
 
 
-COLUMNS = "l.*,r.agent_id,r.agent_name,r.agent_version,r.project,r.mission,r.picked_at"
+COLUMNS = """l.*,r.agent_id,r.agent_name,r.agent_version,r.project,r.mission,r.picked_at,
+             EXISTS(SELECT 1 FROM plugin_mail p WHERE p.letter=l.id) AS by_plugin"""
 BASE = """FROM letters l LEFT JOIN letter_routes r ON r.letter=l.id
           LEFT JOIN agents a ON a.id=r.agent_id"""
 # Use the same predicate for direct reads, idempotent retries, replies, counts and search.
-VISIBLE = """((l.sender=:me AND (:browser OR r.origin IS NULL OR r.origin=:route))
+VISIBLE = """(:browser OR :plugin=EXISTS(SELECT 1 FROM plugin_mail p WHERE p.letter=l.id))
+    AND ((l.sender=:me AND (:browser OR r.origin IS NULL OR r.origin=:route))
     OR (l.recipient=:me AND l.sent IS NOT NULL AND (:browser OR
         ((l.state IN ('replied','done') OR (l.state='accepted' AND l.expires>:at))
          AND (r.letter IS NULL OR (a.owner=:me AND a.binding=:route))))))"""
 
 
 def audience(user):
-    return {"me": user.id, "browser": user.kind == "browser", "route": user.route, "at": now()}
+    return {
+        "me": user.id,
+        "browser": user.kind == "browser",
+        "route": user.route,
+        "at": now(),
+        "plugin": user.scope == "plugin",
+    }
 
 
 def lookup(db, user: Principal, letter: str):
@@ -54,26 +62,29 @@ def lookup(db, user: Principal, letter: str):
 
 def summary(row):
     return {
-        k: row[k]
-        for k in (
-            "id",
-            "sender",
-            "recipient",
-            "agent_id",
-            "agent_name",
-            "agent_version",
-            "picked_at",
-            "project",
-            "topic",
-            "state",
-            "version",
-            "created",
-            "updated",
-            "expires",
-            "ttl",
-            "sent",
-            "accepted",
-        )
+        "by_plugin": bool(row["by_plugin"]),
+        **{
+            k: row[k]
+            for k in (
+                "id",
+                "sender",
+                "recipient",
+                "agent_id",
+                "agent_name",
+                "agent_version",
+                "picked_at",
+                "project",
+                "topic",
+                "state",
+                "version",
+                "created",
+                "updated",
+                "expires",
+                "ttl",
+                "sent",
+                "accepted",
+            )
+        },
     }
 
 
@@ -120,6 +131,8 @@ def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
 def detail(db, user: Principal, row):
     if "agent_id" not in row.keys():  # noqa: SIM118 - sqlite3.Row iterates values
         row = lookup(db, user, row["id"])
+    if row["by_plugin"] and user.kind == "browser":
+        return summary(row)
     data = {
         **summary(row),
         "mission": row["mission"],
@@ -176,6 +189,8 @@ def check_recipient(db, user, recipient):
 
 def address(db, user, body):
     agent = agents.target(db, body.agent_id, body.recipient, body.agent_version)
+    if agent and bool(agent["plugin_ready"]) != (user.scope == "plugin"):
+        raise HTTPException(409, "双方需要使用同一版本的协作方式，请在原会话更新角色")
     recipient = agent["owner"] if agent else body.recipient
     check_recipient(db, user, recipient)
     return recipient, agent
@@ -235,6 +250,8 @@ def create(db, user: Principal, body: m.NewLetter):
         ),
     ).fetchone()
     remember_target(db, user, row["id"], agent)
+    if user.scope == "plugin":
+        db.execute("INSERT INTO plugin_mail VALUES(?)", (row["id"],))
     event(db, row, user.id, "prepare", at)
     return detail(db, user, row)
 
@@ -260,6 +277,13 @@ def edit(db, user, letter, body: m.EditLetter):
 
 def reply(db, user, letter, body: m.Answer):
     row = lookup(db, user, letter)
+    if row["by_plugin"]:
+        raise HTTPException(403, "在绑定会话里预览并确认答复")
+    return save_answer(db, user, row, body)
+
+
+def save_answer(db, user, row, body: m.Answer):
+    letter = row["id"]
     if user.id != row["recipient"]:
         raise HTTPException(403, "仅收件人可以起草答复")
     if row["state"] != "accepted" or row["version"] != body.version:
@@ -280,12 +304,20 @@ def reply(db, user, letter, body: m.Answer):
 def transition(db, user: Principal, letter, body: m.Action):
     user.human()
     row = lookup(db, user, letter)
+    if row["by_plugin"]:
+        raise HTTPException(403, "此委派只在绑定的 Claude Code 会话处理")
+    return apply_transition(db, user, row, body)
+
+
+def apply_transition(db, user: Principal, row, body: m.Action):
+    """Callers must authorize a browser action or a paired, exact-route decision first."""
+    letter = row["id"]
     states, role, target = FLOW[body.action]
     if row[role] != user.id:
         raise HTTPException(403, "无权执行这一步")
     if row["version"] == body.version + 1 and row["state"] == target:
         # Repeating the same committed transition is a harmless retry.
-        return detail(db, user, row)
+        return None if user.scope == "plugin" else detail(db, user, row)
     if row["version"] != body.version or row["state"] not in states:
         raise conflict()
     at = now()
@@ -314,7 +346,7 @@ def transition(db, user: Principal, letter, body: m.Action):
         (target, at, sent, accepted, expires, answer, source, letter),
     ).fetchone()
     event(db, row, user.id, body.action, at)
-    return detail(db, user, row)
+    return None if user.scope == "plugin" else detail(db, user, row)
 
 
 def cancel_active(db, member):

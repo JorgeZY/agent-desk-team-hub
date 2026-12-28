@@ -192,7 +192,7 @@ def test_upgrade_v2_keeps_bindings(lab, people, tmp_path):
     other.initialize()
     other.initialize()
     with other.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
         assert (
             db.execute(
                 "SELECT agent_id FROM letter_routes WHERE letter=?", (before["id"],)

@@ -56,9 +56,26 @@ def test_personal_api(tmp_path, monkeypatch, lab, people):
             ):
                 assert secret not in str(frame) + str(actual)
             product.confirm(product.run("accept", letter_id=sent["id"], version=sent["version"]))
+            grant = next(t for t in receiver.get("tokens").json() if t["scope"] == "screen")
+            receiver.put(
+                "tokens/" + grant["id"] + "/topics", json={"enabled": True}
+            ).raise_for_status()
             clock[0] += 11
             store.personal.poll()
             assert store.snapshot()["team"]["slots"][0]["kind"] == "reply"
+            snapshot = store.write_live_snapshot(tmp_path / "live.json")
+            item = snapshot["team"]["feed"]["in"][0]
+            assert (item["topic"], item["stage"]) == (work["topic"], "accepted")
+            assert item["peer"] == sender.me["name"] and item["agent"] == role["name"]
+            assert work["question"] not in str(snapshot)
+            assert "feed" not in (tmp_path / "live.json").read_text(encoding="utf8")
+            actual = product.command("device")
+            assert actual["question_titles"] and not actual["question_display"]
+            assert work["topic"] not in str(actual)
+            product.run("read", letter_id=sent["id"])
+            clock[0] += 11
+            store.personal.poll()
+            assert store.snapshot()["team"]["feed"]["in"][0]["stage"] == "working"
             receiver.delete("tokens/" + config["connection"]).raise_for_status()
             clock[0] += 11
             store.personal.poll()

@@ -194,6 +194,8 @@ export async function personal() {
       bridge: true,
       screen_live: info.usb?.live === true,
       team_display: info.usb?.team === true,
+      question_display: info.usb?.feed === true,
+      question_titles: info.team.topics === true,
       claude_online: count(info.claude?.online),
       claude_waiting: count(info.claude?.waiting),
       team: info.team.state,

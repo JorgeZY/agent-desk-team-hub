@@ -1,4 +1,4 @@
-"""Agent Desk Team Hub. One process owns WebSocket presence, SQLite owns the mailbox."""
+"""Agent Desk Team Hub. WebSockets signal changes to mail and the town directory."""
 
 import asyncio
 import logging
@@ -18,7 +18,7 @@ from . import accounts, agents, desk, letters, plugin
 from . import models as m
 from .db import Store, expire, now
 from .security import RateLimit, authenticate, identify
-from .transport import Guard, Presence, changes, clean_origin
+from .transport import Guard, changes, clean_origin
 
 WEB = Path(__file__).parent / "web"
 router = APIRouter()
@@ -32,7 +32,7 @@ def desk_preview(request: Request):
             user = authenticate(db, auth[7:], "agent", screen=True)
             request.app.state.limiter.check("screen", user.credential, 24)
             db.execute("UPDATE connections SET seen=? WHERE credential=?", (now(), user.credential))
-            return desk.preview(db, user)
+            return desk.preview(db, user, feed=request.headers.get("x-desk-feed") == "2")
     with request.app.state.store.connect() as db:
         return desk.preview(db, identify(request, db))
 
@@ -145,7 +145,7 @@ async def lifespan(app):
 def create_app(folder=None, origin=None):
     app = FastAPI(
         title="Agent Desk Team Hub",
-        version="0.3.0",
+        version="0.4.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -154,7 +154,6 @@ def create_app(folder=None, origin=None):
     state = app.state
     state.store = Store(folder)
     state.limiter = RateLimit()
-    state.presence = Presence()
     state.origin = clean_origin(os.getenv("HUB_ORIGIN", "") if origin is None else origin)
     state.secure = state.origin.startswith("https://")
     app.add_middleware(Guard, origin=state.origin)

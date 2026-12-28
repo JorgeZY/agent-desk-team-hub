@@ -65,6 +65,8 @@ def restore(store, stream):
                 required.update(("agents", "letter_routes"))
             if version >= 3:
                 required.update(("connections", "pairing", "plugin_mail", "plugin_agents"))
+            if version >= 4:
+                required.add("screen_topics")
             if not required <= tables:
                 raise SystemExit("Expected a Team Hub backup")
             # A backup must never resurrect a subsequently revoked login, token or invitation.

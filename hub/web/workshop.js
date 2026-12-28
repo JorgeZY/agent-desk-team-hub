@@ -8,300 +8,159 @@ import {
   button,
   draw,
   e,
+  fail,
   forms,
-  hint,
-  iconBtn,
+  icon,
   main,
-  roles,
-  status,
-  studio,
+  portraits,
   submit,
   toast,
 } from './ui.js'
-import { palette, pixelGrid, presets } from './art.js'
+import { palette } from './art.js'
 import { sprite } from './sprites.js'
 
-const empty = '0'.repeat(256)
-export const fields = (p) => ({
-  name: p.name,
-  agent: p.agent,
-  role: p.role,
-  skills: p.skills,
-  avatar: p.avatar,
-  availability: p.availability,
-  version: p.version,
-})
+const format = 'agent-desk-16-v1'
+const prompt = (
+  description,
+) => `请为我创作一个原创像素头像：${description || '背着相机、戴蓝色围巾的橘猫'}。
+正面全身，居中，透明背景，轮廓清晰，脚靠近底边。用 4 到 8 种颜色，突出眼睛和标志性配件。
+只返回 JSON 对象，format 为 "${format}"，pixels 为从上到下的 16 个字符串组成的数组。每行从左至右，恰好 16 个小写十六进制字符，每个字符代表一个像素。检查每行长度，不要附带 Markdown。
+调色板：${palette.map((c, i) => i.toString(16) + '=' + (i ? c : '透明')).join('，')}。`
 
-export function workshop() {
-  const me = fields(S.me)
-  main.innerHTML = `
- <section class="page-heading"><div><span class="eyebrow">PIXEL STUDIO</span><h1>个人形象</h1></div><span class="small">形象与专长会显示在团队小镇</span></section>
- <form data-form="workshop" class="workshop">
- <section class="profile panel">
-  <h2>我的小镇形象</h2>
-  <div class="choices presets-grid">${roles.map((p, i) => `<button type="button" data-action="preset" data-i="${i}" aria-pressed="${me.avatar === p.avatar}">${avatar(p.avatar, 47)}<b>${p.agent}</b><small>${p.role}</small></button>`).join('')}</div>
-  <p class="small">点击角色只更换形象。${button('applyRole', '套用角色名与专长', '', 'link')}</p>
-  <div class="fields"><label>我的显示名<input name="name" required maxlength="20" value="${e(me.name)}"></label>
-   <label>Agent 名字<input name="agent" required maxlength="20" value="${e(me.agent)}"></label></div>
-  <div class="fields"><label>岗位 / 角色<input name="role" required maxlength="20" value="${e(me.role)}"></label>
-   <label>协作状态<select name="availability">${Object.entries(status)
-     .map(([k, v]) => `<option value="${k}" ${me.availability === k ? 'selected' : ''}>${v}</option>`)
-     .join('')}</select></label></div>
-  <label>擅长什么<input name="skills" value="${e(me.skills.join('，'))}" placeholder="例如，活动策划，用户调研" maxlength="142"><small>用逗号分隔，最多 8 项，每项不超过 16 字。</small></label>
-  <div class="screen sample-room">${studio(me.avatar, 'work')}<div><span class="eyebrow">LIVE PREVIEW</span><h3 id="agentName"></h3><p id="ownerName"></p></div></div>
- </section>
- <section class="painter panel">
-  <div class="between"><h2>自画像</h2><span class="mono">16 × 16 PX</span></div>
-  <p class="small">直接在画布上涂色，或从默认形象开始改画。</p>
-  <div class="paint-area">
-   <div class="drawing"><canvas id="pixels" width="320" height="320" tabindex="0" aria-label="绘制像素，方向键移动，空格落笔，Delete 擦除"></canvas></div>
-   <div class="paint-tools">${[
-     ['pen', '画笔', 'pen'],
-     ['erase', '橡皮擦', 'eraser'],
-     ['mirror', '左右镜像', 'mirror'],
-     ['undo', '撤销', 'undo'],
-     ['redo', '重做', 'redo'],
-     ['clear', '清空画布', 'bin'],
-   ]
-     .map(([id, label, sym]) => iconBtn(id, label, sym))
-     .join('')}</div>
-  </div>
-  <div class="swatches">${palette
-    .slice(1)
-    .map(
-      (c, i) =>
-        `<button type="button" aria-label="颜色 ${c}" data-action="swatch" data-index="${i + 1}" style="--chip:${c}" title="${c}"></button>`,
-    )
-    .join('')}</div>
-  <div class="between"><span id="drawing-status" class="small"></span>
-   <div class="tools">${iconBtn('importPixels', '导入 JSON 形象', 'upload')}${iconBtn('exportPixels', '导出 JSON 形象', 'download')}</div></div>
-  <input type="file" accept=".json,application/json" id="import-file" hidden>
-  ${hint('形象文件只保存 256 个像素，不含个人资料。', 'paint')}
- </section>
- <div class="savebar"><span id="changes" class="small"></span>${button('resetProfile', '还原', '', 'soft')}${submit('保存形象', 'check')}</div>
- </form>`
-  const form = $('[data-form=workshop]'),
-    canvas = $('#pixels'),
-    ctx = canvas.getContext('2d')
-  let selected = me.avatar,
-    color = '4',
-    eraser = false,
-    mirror = false,
-    down = false,
-    x = 7,
-    y = 7,
-    keyboard = false
-  const hex = (i) => i.toString(16)
-  let data = sprite(selected),
-    undo = [],
-    redo = []
-  function preview() {
-    $('#agentName').textContent = form.elements.agent.value || '未命名'
-    $('#ownerName').textContent = [form.elements.name.value, form.elements.role.value]
-      .filter(Boolean)
-      .join(' · ')
-    $('#changes').textContent =
-      selected !== me.avatar ||
-      Object.entries(Object.fromEntries(new FormData(form))).some(
-        ([k, v]) => v !== (k === 'skills' ? me.skills.join('，') : me[k]),
-      )
-        ? '有未保存的修改'
-        : ''
+function parse(value) {
+  if (value.length > 4096) throw Error('头像数据过长，请使用 16 × 16 的像素 JSON。')
+  const raw = value
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```$/, '')
+    .trim()
+  let p
+  if (/^[0-9a-f]{256}$/.test(raw)) p = raw
+  else {
+    let data
+    try {
+      data = JSON.parse(raw)
+    } catch {
+      throw Error('请粘贴 AI 返回的完整 JSON。')
+    }
+    if (!data || (data.format && data.format !== format)) throw Error('请使用 agent-desk-16-v1 格式。')
+    p = data.pixels
+    if (Array.isArray(p)) {
+      if (p.length !== 16 || !p.every((r) => typeof r === 'string' && /^[0-9a-f]{16}$/.test(r)))
+        throw Error('需要 16 行像素，每行恰好 16 个小写十六进制字符。')
+      p = p.join('')
+    }
   }
-  function paint() {
-    ctx.clearRect(0, 0, 320, 320)
-    pixelGrid(ctx, data, 0, 0, 320)
-    ctx.fillStyle = '#432c3528'
-    for (let i = 0; i <= 16; i++) {
-      ctx.fillRect(i * 20, 0, 1, 320)
-      ctx.fillRect(0, i * 20, 320, 1)
-    }
-    if (keyboard) {
-      ctx.lineWidth = 3
-      ctx.strokeStyle = '#fff'
-      ctx.strokeRect(x * 20 + 2, y * 20 + 2, 16, 16)
-      ctx.lineWidth = 1
-      ctx.strokeStyle = '#191324'
-      ctx.strokeRect(x * 20 + 2, y * 20 + 2, 16, 16)
-    }
-    $('.sample-room canvas').dataset.room = selected === empty ? 'fox' : selected
-    $('.sample-room canvas').style.opacity = selected === empty ? '.35' : '1'
-    $$('[data-action=preset]').forEach((b, i) => b.setAttribute('aria-pressed', selected === presets[i]))
-    $$('[data-action=swatch]').forEach((b, i) =>
-      b.setAttribute('aria-pressed', !eraser && hex(i + 1) === color),
+  if (typeof p !== 'string' || !/^[0-9a-f]{256}$/.test(p)) throw Error('像素编码无效，请检查头像规范。')
+  if (p.replaceAll('0', '').length < 8 || new Set(p).size < 2)
+    throw Error('头像需要至少 8 个可见像素和 2 种像素值。')
+  return p
+}
+export function workshop() {
+  const me = S.me
+  main.innerHTML = `<section class="page-heading"><h1>个人形象</h1>${button('town', '返回小镇', 'left', 'soft')}</section>
+    <form data-form="identity" id="identity" class="identity">
+      <section class="panel self-card">
+        <div class="portrait-view"><div id="my-sprite"></div><strong id="my-name"></strong></div>
+        <label>显示名<input required maxlength="20" name="name" value="${e(me.name)}" autocomplete="nickname"></label>
+        <fieldset><legend>预设形象</legend><div class="presets-grid">${portraits.map((p) => `<button type="button" data-action="chooseAvatar" data-portrait="${p.avatar}" title="${p.name}" aria-label="${p.name}">${avatar(p.avatar, 40)}</button>`).join('')}</div></fieldset>
+        <div class="save-person"><small role="status" id="changes"></small>${submit('保存形象', 'check')}</div>
+      </section>
+      <section class="panel create-portrait">
+       <h2>${icon('spark', 22)}用 AI 生成</h2>
+       <label>描述你的形象<input id="idea" placeholder="背着相机、戴蓝色围巾的橘猫" maxlength="180"></label>
+       <div class="code-row"><code id="avatar-command"></code>${button('copy', '复制', 'copy', 'mini', 'data-field="avatar-command"')}</div>
+       <p class="small">粘贴到 Claude Code，确认预览后头像会自动更新。</p>
+       <details class="import-avatar">
+        <summary>用其他 AI 生成或导入头像</summary>
+        <p class="small">复制规范给 AI，把返回的 JSON 粘贴到下方，在个人形象里预览并保存。</p>
+        <div class="tools">${button('copy', '复制头像规范', 'copy', 'soft', 'data-field="spec"')}${button('uploadAvatar', '导入 JSON', 'upload', 'soft')}</div>
+        <textarea id="spec" rows="6" readonly aria-label="头像生成规范"></textarea>
+        <input type="file" accept=".json,application/json" id="avatar-file" hidden>
+        <label>像素数据<textarea rows="4" id="pixels" placeholder='{"format":"agent-desk-16-v1", "pixels":[…]}' maxlength="4096"></textarea></label>
+        <div class="tools">${button('previewAvatar', '预览头像', 'eye', 'soft')}${button('exportAvatar', '导出当前头像', 'download', 'bare')}</div>
+       </details>
+       <div class="fresh-avatar" hidden><span>头像或显示名已在其他会话更新。</span>${button('refreshAvatar', '载入新形象', 'user', 'mini')}</div>
+      </section>
+    </form>`
+  let portrait = me.avatar
+  const form = $('#identity'),
+    name = form.elements.name
+  function render() {
+    $('#my-sprite').innerHTML = avatar(portrait, 112)
+    $('#my-name').textContent = name.value.trim() || '我'
+    const dirty = name.value.trim() !== me.name || portrait !== me.avatar
+    $('#changes').textContent = dirty ? '未保存' : ''
+    $('button[type=submit]', form).disabled = !dirty || !name.value.trim()
+    $$('.presets-grid button').forEach((b) =>
+      b.setAttribute('aria-pressed', b.dataset.portrait === portrait),
     )
-    for (const [k, v] of Object.entries({ pen: !eraser, erase: eraser, mirror }))
-      $('[data-action=' + k + ']').setAttribute('aria-pressed', v)
-    $('[data-action=undo]').disabled = !undo.length
-    $('[data-action=redo]').disabled = !redo.length
-    $('[data-action=applyRole]').disabled = !presets.includes(selected)
-    $('#drawing-status').textContent = presets.includes(selected)
-      ? '默认形象 · 落笔后转为自绘'
-      : data === empty
-        ? '空白画布'
-        : '正在使用自绘形象'
-    preview()
     draw(true)
   }
-  function save() {
-    undo.push({ selected, data })
-    if (undo.length > 80) undo.shift()
-    redo = []
+  function generate() {
+    const idea = $('#idea').value.trim() || $('#idea').placeholder
+    $('#avatar-command').textContent = '/desk:avatar ' + idea
+    $('#spec').value = prompt(idea)
   }
-  function history(from, to) {
-    if (!from.length) return
-    to.push({ selected, data })
-    ;({ selected, data } = from.pop())
-    paint()
+  name.oninput = render
+  $('#idea').oninput = generate
+  $('#idea').onkeydown = (event) => {
+    if (event.key === 'Enter') event.preventDefault()
   }
-  function mark(cx, cy, remove = false) {
-    const a = [...data]
-    const c = remove || eraser ? '0' : color
-    a[cx + 16 * cy] = c
-    if (mirror) a[15 - cx + 16 * cy] = c
-    data = selected = a.join('')
+  actions.chooseAvatar = (b) => {
+    portrait = b.dataset.portrait
+    render()
   }
-  function point(ev) {
-    const r = canvas.getBoundingClientRect(),
-      coord = (v) => Math.min(15, Math.max(0, Math.floor(v * 16)))
-    return [coord((ev.clientX - r.left) / r.width), coord((ev.clientY - r.top) / r.height)]
+  actions.uploadAvatar = () => $('#avatar-file').click()
+  actions.previewAvatar = () => {
+    portrait = parse($('#pixels').value)
+    render()
+    $('.portrait-view').scrollIntoView({ block: 'center' })
+    toast('已载入预览，保存后才会更新')
   }
-  canvas.onpointerdown = (ev) => {
-    if (!ev.isPrimary || ![0, 2].includes(ev.button)) return
-    keyboard = false
-    down = true
-    canvas.setPointerCapture(ev.pointerId)
-    save()
-    ;[x, y] = point(ev)
-    mark(x, y, ev.button === 2)
-    paint()
-  }
-  canvas.onpointermove = (ev) => {
-    if (!down || !canvas.hasPointerCapture(ev.pointerId)) return
-    const [a, b] = point(ev),
-      d = Math.max(Math.abs(a - x), Math.abs(b - y))
-    if (!d) return
-    for (let i = 1; i <= d; i++)
-      mark(Math.round(x + ((a - x) * i) / d), Math.round(y + ((b - y) * i) / d), !!(ev.buttons & 2))
-    x = a
-    y = b
-    paint()
-  }
-  canvas.oncontextmenu = (ev) => ev.preventDefault()
-  canvas.onpointerup =
-    canvas.onlostpointercapture =
-    canvas.onpointercancel =
-      () => {
-        down = false
-      }
-  canvas.onkeydown = (ev) => {
-    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Delete'].includes(ev.key)) return
-    keyboard = true
-    ev.preventDefault()
-    if (ev.key === ' ' || ev.key === 'Delete') {
-      save()
-      mark(x, y, ev.key === 'Delete')
-    } else {
-      x = (16 + x + (ev.key === 'ArrowRight') - (ev.key === 'ArrowLeft')) % 16
-      y = (16 + y + (ev.key === 'ArrowDown') - (ev.key === 'ArrowUp')) % 16
+  $('#avatar-file').onchange = async (ev) => {
+    const f = ev.target.files[0]
+    ev.target.value = ''
+    if (!f) return
+    try {
+      if (f.size > 4096) throw Error('请导入小于 4 KB 的头像 JSON。')
+      const data = await f.text()
+      if (!form.isConnected) return
+      $('#pixels').value = data
+      actions.previewAvatar()
+    } catch (err) {
+      fail(err)
     }
-    paint()
   }
-  canvas.onblur = () => {
-    keyboard = false
-    paint()
-  }
-  actions.swatch = (b) => {
-    eraser = false
-    color = hex(Number(b.dataset.index))
-    paint()
-  }
-  actions.pen = () => {
-    eraser = false
-    paint()
-  }
-  actions.erase = () => {
-    eraser = true
-    paint()
-  }
-  actions.undo = () => history(undo, redo)
-  actions.redo = () => history(redo, undo)
-  actions.clear = () => {
-    save()
-    selected = data = empty
-    paint()
-  }
-  actions.mirror = () => {
-    mirror = !mirror
-    paint()
-  }
-  actions.preset = (b) => {
-    save()
-    selected = presets[b.dataset.i]
-    data = sprite(selected)
-    paint()
-  }
-  actions.applyRole = () => {
-    const role = roles.find((r) => r.avatar === selected)
-    if (!role) return
-    for (const k of ['agent', 'role', 'skills'])
-      form.elements[k].value = k === 'skills' ? role.skills.join('，') : role[k]
-    preview()
-  }
-  actions.resetProfile = () => workshop()
-  actions.exportPixels = () => {
-    if (data === empty) return toast('先画一个像素吧')
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(
-      new Blob([JSON.stringify({ format: 'agent-desk-16-v1', pixels: data })], {
+  actions.exportAvatar = () => {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify({ format, pixels: sprite(portrait).match(/.{16}/g) }, null, 2)], {
         type: 'application/json',
       }),
     )
+    const a = document.createElement('a')
+    a.href = url
     a.download = 'agent-desk-avatar.json'
     a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    setTimeout(() => URL.revokeObjectURL(url), 2000)
   }
-  actions.importPixels = () => $('#import-file').click()
-  $('#import-file').onchange = async (ev) => {
-    const file = ev.target.files[0]
-    ev.target.value = ''
-    if (!file) return
-    try {
-      if (file.size > 4096) throw Error()
-      const obj = JSON.parse(await file.text())
-      if (
-        obj.format !== 'agent-desk-16-v1' ||
-        typeof obj.pixels !== 'string' ||
-        !/^[a-f0-9]{256}$/.test(obj.pixels) ||
-        obj.pixels === empty
-      )
-        throw Error()
-      save()
-      selected = data = obj.pixels
-      paint()
-    } catch {
-      toast('请选择工坊导出的有效 JSON 文件')
-    }
+  actions.refreshAvatar = () => {
+    if (!$('#changes').textContent || confirm('放弃当前修改，载入新形象？')) workshop()
   }
-  form.oninput = preview
-  forms.workshop = async (values) => {
-    if (selected === empty) throw Error('请画一个形象或选择默认角色')
-    const skills = [
-      ...new Set(
-        values.skills
-          .split(/[,，、]/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-      ),
-    ]
-    if (skills.length > 8 || skills.some((s) => [...s].length > 16))
-      throw Error('最多 8 项专长，每项不超过 16 字')
-    const body = { ...values, skills, version: me.version, avatar: selected }
-    S.me = await api('/me', 'PUT', body)
+  forms.identity = async (data) => {
+    S.me = await api('/me', 'PUT', { version: me.version, name: data.name.trim(), avatar: portrait })
     $('#changes').textContent = ''
     await S.sync()
     S.go('town')
-    toast('个人形象已保存')
+    toast('形象已保存')
   }
-  paint()
+  form.dataset.version = me.version
+  render()
+  generate()
+}
+export function refreshPortrait() {
+  const form = $('#identity')
+  if (!form || Number(form.dataset.version) === S.me.version) return
+  if ($('#changes').textContent || $('#pixels').value || $('#idea').value) $('.fresh-avatar').hidden = false
+  else workshop()
 }

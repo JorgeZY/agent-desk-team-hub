@@ -16,7 +16,9 @@ const print = (event, result) => {
   if (result.local_preview)
     reply.systemMessage =
       'Agent Desk · 仅本机预览\n' +
-      JSON.stringify(result.description, null, 2) +
+      (result.description.op === 'avatar'
+        ? '个人头像 · ' + result.description.name + '（近似配色）\n' + result.description.preview
+        : JSON.stringify(result.description, null, 2)) +
       '\n核对全部内容后，亲自输入 ' +
       result.confirm +
       ' 或 ' +
@@ -57,7 +59,7 @@ async function hint(event, ctx, api) {
       JSON.stringify({
         hookSpecificOutput: {
           hookEventName: event.hook_event_name,
-          additionalContext: '此会话有新的团队待办。可提醒本人输入 /desk:inbox，不要自动取件或接单。',
+          additionalContext: '此会话有新的团队问题。可提醒本人输入 /desk:inbox，不要自动读取或确认处理。',
         },
       }),
     )
@@ -110,7 +112,7 @@ async function execute(event) {
       input = arg ? { op: 'read', letter_id: arg } : { op: 'inbox' }
     } else if (name === 'agent' && !arg) {
       input = { op: 'mine' }
-    } else if (['agent', 'delegate', 'reply', 'inbox'].includes(name)) {
+    } else if (['agent', 'avatar', 'delegate', 'reply', 'inbox'].includes(name)) {
       return { ready: true, next: '请根据本人要求使用 Skill 工具调用 desk:run 生成预览或读取会话数据。' }
     } else return
     result = await propose(ctx, config, api, input)

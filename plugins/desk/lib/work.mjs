@@ -1,5 +1,6 @@
 import { check, DeskError, nonce, notesFor, preview, remember } from './local.mjs'
 import { personal } from './link.mjs'
+import { portrait, randomPortrait } from './portrait.mjs'
 
 const keys = /^[0-9a-f]{32}$/
 const clean = (value) =>
@@ -47,7 +48,7 @@ function role(data) {
       (typeof avatar === 'string' &&
         /^(fox|raccoon|chick|snow|panda|mint|[0-9a-f]{256})$/.test(avatar) &&
         !/^[0]+$/.test(avatar)),
-    '使用默认像素形象或自绘 16×16 像素编码。',
+    '可留空随机生成，或提供符合规范的 16×16 像素编码。',
   )
   return {
     name: string(data.name, 20),
@@ -58,8 +59,8 @@ function role(data) {
   }
 }
 function other(card) {
-  const { agent_id, owner_name, name, mission, skills, project, online, version } = card
-  return { agent_id, owner_name, name, mission, skills, project, online, version }
+  const { agent_id, owner_name, name, mission, skills, project, version } = card
+  return { agent_id, owner_name, name, mission, skills, project, version }
 }
 function own(card) {
   return {
@@ -88,6 +89,12 @@ export async function propose(ctx, config, api, input) {
   const { op } = input
   const stage = (plan, description) => preview(ctx, config, plan, description)
   if (op === 'device') return personal()
+  if (op === 'avatar') {
+    const { pixels, preview } = portrait(input)
+    const me = await api('me')
+    const body = publicData(ctx, { avatar: pixels, version: number(me.version) })
+    return stage({ op, body }, { op, name: me.name, pixels: input.pixels, preview })
+  }
   if (op === 'mine') {
     const data = await api('agents?mine=true')
     return { roles: data.agents.map(own) }
@@ -102,7 +109,7 @@ export async function propose(ctx, config, api, input) {
       .filter((a) => a.plugin_ready && a.owner !== data.self && !a.paused)
       .map((card) => ({ card, n: rank(card, parts) }))
       .filter((hit) => !parts.length || hit.n)
-      .sort((a, b) => b.n - a.n || Number(b.card.online) - Number(a.card.online))
+      .sort((a, b) => b.n - a.n)
     const offset = number(input.offset ?? 0, 1000000, 0)
     return {
       agents: cards.slice(offset, offset + 20).map((x) => other(x.card)),
@@ -117,6 +124,10 @@ export async function propose(ctx, config, api, input) {
       check(current.version === number(input.version), '先重新核对名片和版本。')
     }
     const body = role({ ...current, ...input })
+    if (op === 'create' && !body.avatar) {
+      const same = data.agents.find((a) => a.here && a.name === body.name)
+      body.avatar = same?.avatar ?? randomPortrait(new Set(data.agents.map((a) => a.avatar)))
+    }
     if (current) {
       body.version = current.version
       body.paused = input.paused ?? current.paused
@@ -177,7 +188,7 @@ export async function propose(ctx, config, api, input) {
         letter.state === 'accepted' &&
         letter.picked_at &&
         letter.version === number(input.version),
-      '请先在原会话读取已接单的委派并核对版本。',
+      '请先在原会话打开已确认的问题并核对版本。',
     )
     const body = publicData(ctx, {
       version: letter.version,
@@ -211,6 +222,10 @@ export async function propose(ctx, config, api, input) {
 // Plans come from the local preview, never from the model's confirmation arguments.
 export async function commit(ctx, api, plan) {
   const { op, body } = plan
+  if (op === 'avatar') {
+    const { name, version } = await api('plugin/avatar', body, 'PUT')
+    return { committed: op, name, version }
+  }
   if (op === 'create' || op === 'update') {
     const card =
       op === 'create' ? await api('agents', body) : await api('agents/' + id(plan.id), body, 'PUT')

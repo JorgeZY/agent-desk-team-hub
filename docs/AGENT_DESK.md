@@ -1,9 +1,18 @@
 # Agent Desk 个人 API 与 USB 小屏
 
-[硬件补丁和复现步骤](../hardware/README.md) 对应 JC4827W543C 的 480×272 LVGL 共用界面。基线是 0.5.2，补丁加入 `TEAM=1` 协议和开发版 Bridge。稳定版发布包中没有此入口。
+[硬件补丁和复现步骤](../hardware/README.md) 对应 JC4827W543C 的 480×272 LVGL 共用界面。基线是 0.5.2，补丁加入 `TEAM=1 TEAM_FEED=2` 协议和开发版 Bridge。稳定版发布包中没有此入口。
 
 ![模拟器原始分辨率的设置](assets/desk-settings.png)
-![模拟器原始分辨率的小镇信箱](assets/desk-lvgl.png)
+![模拟器原始分辨率的我问的列表](assets/desk-lvgl.png)
+
+[带声音效与触控演示，15 秒](assets/agent-desk-questions.mp4) · [静态六帧](assets/desk-flow.png)
+
+## 使用方法
+
+1. 按[插件说明](CLAUDE_CODE.md)在「小镇设置 → 连接插件」配对，勾选「连接我的 Agent Desk」与「显示提问记录和标题」。已有设备可在同页点「显示标题」。共用工位可随时「隐藏标题」，下一次同步生效。
+2. 安装这版 Bridge 并接入对应固件。设备打开「设置 → 问答」。未开启标题时保留最多三张待办摘要。设置上的数字表示需要本人处理的总数，两个列表的数字表示本次可见的记录数。
+3. 「问我的」显示提问人和指定的 Agent。「我问的」显示目标 Agent 和负责人。每个方向按变更时间保留最近 6 条已发问题，每页 3 条。点箭头或滑动切页。点一行看完整标题、提问人、Agent、负责人及进度。历史记录在网页「问答」中查找。
+4. 「待确认 → 已确认 → 处理中 → 已答复 → 已完成」分别对应发出、接受处理、在绑定会话首次读取、发布答复、发起方确认。已婉拒、已撤回与已过期单独显示。收到问题时回原项目会话用 `/desk:inbox` 选择「我来处理」或「婉拒」。设备没有代理执行和审批按钮。
 
 ## 三条彼此独立的路径
 
@@ -23,24 +32,29 @@
 个人 API 返回如下。
 
 ```json
-{"v":1,"claude":{"online":2,"waiting":1},"usb":{"live":true,"team":true},"team":{"state":"ready","pending":3}}
+{"v":1,"claude":{"online":2,"waiting":1},"usb":{"live":true,"team":true,"feed":true},"team":{"state":"ready","pending":3,"topics":true}}
 ```
 
-`ready` 说明本机读到了 Hub 摘要。`usb.live` 为实时 USB 能力，`usb.team` 代表已读到支持小镇的固件报告。`unpaired`、`offline`、`revoked` 分别表示未配对、连接或配置失败、授权失效。网页上的「Bridge 同步中」只检查小屏凭据最近使用时间，不能证明屏幕已点亮。
+`ready` 说明本机读到了 Hub 摘要。`usb.live` 为实时 USB 能力，`usb.team` 代表已读到支持小镇的固件报告。`unpaired`、`offline`、`revoked` 分别表示未配对、连接或配置失败、授权失效。`usb.feed` 和 `team.topics` 分别表示固件支持问答和本机已收到标题，在 `/desk:device` 中显示为 `question_display` 和 `question_titles`。这个 API 只返回计数和状态。设备联机情况只供本人在本机排查。
 
 ## 从 Hub 到设备
 
 1. `bridge/desk_personal.py` 独立线程每 10 秒请求一次 `GET /api/v1/desk`，单次套接字超时 3 秒。仅允许本机 HTTP 或可信 HTTPS，拒绝重定向。失败时清空摘要，按 2–60 秒退避。缓存超过 25 秒失效。遇到 401 或 403 等待凭据轮换。未配对时没有团队网络请求。
-2. Hub 的 [desk.py](../hub/desk.py) 按个人账号过滤，仅传 `team.v`、`owner`、`pending` 与 `slots`，最多 2048 字节。Bridge 忽略 owner，从允许字段重新构造最多三项。每项为阶段、最长 10 字的协作人、角色简称和头像。`accept` 待接单，`reply` 待回复，`review` 收到答复，`send` 只用于旧草稿。
-3. `DeskStore.snapshot` 在现有串口预算内附加可选 `team`。`DeskDevice.publish` 只对已报告 `TEAM=1` 的设备发出。恢复、帧空间不足或有本机交互时优先保留原有功能。插件不会上传其他会话、活动、令牌统计、雷达或声音状态。
-4. `simulator/src/demo_source.c` 解析，`live_source.c` 处理断连清空。`agent_ui.c` 加入设置入口和提示点。`desk_views.c` 绘制静态三卡页。异常 team 字段只影响团队摘要。网页的 [小屏模拟](assets/agent-desk-preview.png) 使用同一摘要和独立 Canvas 画法。本文顶部图来自真正的 LVGL 模拟器。
-5. 打开设备「设置 → Hub」。只有当前摘要可用时出现入口。在原项目会话用 `/desk:inbox` 处理。小屏不展示任务正文，不代替本人确认，不能执行对方发来的命令。
+2. [desk.py](../hub/desk.py) 输出兼容摘要 `team.v,owner,pending,slots`。最多 2048 字节和三项待办，`accept` 待确认、`reply` 待回复、`review` 收到答复、`send` 为旧草稿。标题权限按设备独立保存。只有已授权的只读凭据加 `X-Desk-Feed: 2` 才返回 `team.feed`。此时总上限 12288 字节，具体字段见 [API](API.md)。标题不超过 60 字。问题正文、答复、路径、会话和真实信件 ID 都不会下发。
+3. Bridge 按允许字段重建内容并去掉 `owner`。`desk-live.json`、`/status` 和个人 API 不提供 `feed`。只有设备同时报告 `TEAM=1` 和 `TEAM_FEED=2` 时才会经 USB 送出标题。空间紧张时先去掉问答列表再去掉摘要。恢复或有本机触摸交互时，原有会话和本地审批优先。Web 端不模拟设备。
+4. `simulator/src/demo_source.c` 检查数组上限、重复标记、阶段、UTF-8、标题长度与像素。错误仅清空问答部分。`live_source.c` 负责过期。`agent_ui.c` 管设置入口，`desk_views.c` 管收发列表、翻页、按标记保持选中项和详情。列表在新快照中重排时不会把详情切换成另一条。视图状态使用外部内存，受限配置按 LVGL 320 KiB 堆验收。
+
+### 新问题和答复的提醒
+
+- Hub 使用最后一次收到的发布或答复事件生成稳定的 `notice`，不直接把第一行当作新消息。`stream` 绑定当前授权。首次连接、断线重连、授权变化和重复同步只建立基准。关闭已读的问题不会让旧问题重新响起。
+- `desk_sound.c` 检测同一数据流的标记变化。新问题沿用等待提醒开关，新答复沿用完成提醒开关。各自使用不同的合成音色节奏，遵循音量、静音和离席静音。本机审批优先。主屏和时钟有持续约 5 秒、可点开的信封动画。音频按每次同步最多一次合并，批量到达时请看列表。
+- 标题关闭、授权失效或设备未协商问答能力时，不会以标题形式提醒。显示层沿用会话标题的 GB2312 字库，额外覆盖 6763 个汉字。未收录的生僻字或 emoji 会以占位符显示。
 
 ### 像素映射
 
-内置形象的键为 `fox`、`raccoon`、`chick`、`snow`、`panda`、`mint`。网页动画在 [art.js](../hub/web/art.js)。[sprites.js](../hub/web/sprites.js) 提供更适合小屏的六份 16×16 低分辨率底稿。工坊从中复制后编辑，不通过缩放截图产生底稿。
+内置形象的键为 `fox`、`raccoon`、`chick`、`snow`、`panda`、`mint`。网页动画在 [art.js](../hub/web/art.js)。[sprites.js](../hub/web/sprites.js) 提供更适合小屏的六份 16×16 低分辨率底稿。[个人形象](AVATAR.md)可以导出标准 JSON，也可在 Claude Code 用 `/desk:avatar` 生成。
 
-自绘 `avatar` 是 256 位小写十六进制**字符串**，每个字符对应一个像素，逐行从左上到右下，`i = y * 16 + x`。`0` 为透明，`1` 至 `f` 为调色板索引。不接受空白头像、任意 URL、SVG 或脚本。导出包装见 [robot.json](assets/robot.json)，只含 `format` 与 `pixels`。
+自定义 `avatar` 是 256 位小写十六进制**字符串**，每个字符对应一个像素，逐行从左上到右下，`i = y * 16 + x`。`0` 为透明，`1` 至 `f` 为调色板索引。不接受空白头像、任意 URL、SVG 或脚本。导出包装见 [robot.json](assets/robot.json)，只含 `format` 与 `pixels`。
 
 ```text
 0 transparent   1 #38283e   2 #70516b   3 #be6964
@@ -76,5 +90,5 @@ c #62c3db       d #6175b4   e #b482d5   f #f893ac
 ## 验证和真机验收
 
 - [跨仓库测试](../tests/test_personal_api.py) 启动真实 Hub 与真实 Bridge HTTP 服务，在隔离目录完成配对、委派、只读同步、状态查询以及撤销。
-- 补丁版硬件仓库用 `python -m unittest discover -s bridge` 检查本机请求、过滤、退避、旧固件和模拟串口。构建模拟器后执行 `ctest --test-dir simulator/build --output-on-failure`，用 `agent-buddy-sim --live-file <本机快照> --hub` 检查布局。
-- 开发版固件已编译，尚未刷入实物。真机需要检查 USB 能力和重连、设置页入口、三张卡的触摸与显示、拥挤快照下本地工具批准优先、撤销后摘要清空。保留原始固件与设置备份，不以模拟器截图代替真机结果。
+- 补丁版硬件仓库用 `python -m unittest discover -s bridge` 检查本机请求、过滤、退避、旧固件和模拟串口。构建模拟器后执行 `ctest --test-dir simulator/build --output-on-failure`，本机快照仅包含摘要。完整测试使用 `simulator/tests/hub-questions.json`。将 `AGENT_HUB_CAPTURES` 设为已存在的空目录后执行 `ctest --test-dir simulator/build -R simulator-behavior --output-on-failure`，会在该目录输出 10 帧/秒的 PPM 图像和单声道 16000 Hz 的 `desk.s16le`。文档演示来自这套触摸回放与 PCM，未采集实体扬声器。
+- 开发版固件已编译，尚未刷入实物。真机需要检查 USB 能力和重连、设置页入口、收发切换、详情、信封、实机音量和离席静音、拥挤快照下本地工具批准优先、撤销后摘要清空。保留原始固件与设置备份，不以模拟器截图代替真机结果。

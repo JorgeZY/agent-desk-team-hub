@@ -148,12 +148,12 @@ def session(db, member, response, secure):
     )
 
 
-def public_profile(row):
-    return {
-        **{k: row[k] for k in ("id", "name", "role", "agent", "avatar", "availability", "version")},
-        "skills": json.loads(row["skills"]),
-        "active": bool(row["active"]),
-    }
+def public_profile(row, *, legacy=False):
+    identity = {k: row[k] for k in ("id", "name", "avatar", "version")}
+    if legacy:
+        identity.update({k: row[k] for k in ("role", "agent", "availability")})
+        identity.update(skills=json.loads(row["skills"]), online=None)
+    return {**identity, "active": bool(row["active"])}
 
 
 def own_profile(row):

@@ -22,13 +22,14 @@ import {
   studio,
   submit,
   toast,
+  updateList,
 } from './ui.js'
 import { commandBox, findAgent } from './agents.js'
 
 const states = {
   draft: '待发送',
-  open: '待接单',
-  accepted: '已接单',
+  open: '待确认',
+  accepted: '已确认',
   replied: '已答复',
   done: '已完成',
   declined: '已婉拒',
@@ -39,7 +40,7 @@ const stages = {
   prepare: '保存草稿',
   edit: '修改草稿',
   publish: '已寄出',
-  accept: '已接单',
+  accept: '已确认',
   release: '已发布答复',
   done: '已完成',
   decline: '已婉拒',
@@ -49,39 +50,29 @@ const stages = {
 }
 const mine = (l) => l.sender === S.me.id
 const other = (l) => member(mine(l) ? l.recipient : l.sender)
-const label = (l) =>
-  l.state === 'open' && mine(l)
-    ? '等对方接单'
-    : l.state === 'accepted'
-      ? mine(l)
-        ? l.agent_id
-          ? l.picked_at
-            ? '会话已取件'
-            : '同事已接单'
-          : '等对方答复'
-        : '待回复'
-      : l.state === 'replied' && mine(l)
-        ? '收到答复'
-        : states[l.state]
+const label = (l) => (l.state === 'accepted' && l.picked_at ? '处理中' : states[l.state])
 const tag = (l) => `<span class="state ${l.state}">${label(l)}</span>`
-const boxes = { pending: '待我处理', received: '收到的', sent: '发出的', all: '全部' }
+const boxes = { pending: '待我处理', received: '问我的', sent: '我问的', all: '全部' }
 let offset = 0,
   pageRequest = 0,
   searchTimer
 const pageLength = 25
-export function row(l, compact = false) {
+function row(l) {
   const p = other(l)
-  return `<button type="button" data-action="letter" data-id="${l.id}" class="mail-row ${compact ? 'compact' : ''}">
- ${avatar((mine(l) && findAgent(l.agent_id)?.avatar) || p.avatar, compact ? 36 : 46)}
- <span class="mail-subject"><strong>${e(l.topic)}</strong><small>${mine(l) ? '给' : '来自'} ${e(p.name)}${l.agent_id ? ' · ' + e(l.agent_name) : ''} · ${age(l.updated)}</small></span>
- ${tag(l)}${compact ? '' : icon('right', 16)}</button>`
+  const route = mine(l)
+    ? '我 → ' + (l.agent_name ? l.agent_name + ' · ' + p.name : p.name)
+    : p.name + ' → ' + (l.agent_name || '我')
+  return `<button type="button" data-action="letter" data-id="${l.id}" class="mail-row">
+ ${avatar(findAgent(l.agent_id)?.avatar || p.avatar, 46)}
+ <span class="mail-subject"><strong>${e(l.topic)}</strong><small>${e(route)} · ${age(Math.max(l.updated, l.picked_at || 0))}</small></span>
+ ${tag(l)}${icon('right', 16)}</button>`
 }
 export function mailPage() {
-  main.innerHTML = `<section class="page-heading"><div><span class="eyebrow">ACTIVITY</span><h1>协作动态</h1></div>${button('guide', '协作指南', 'help', 'soft')}</section>
- <div class="mail-tools"><nav class="filters" aria-label="筛选信件">${Object.entries(boxes)
+  main.innerHTML = `<section class="page-heading"><h1>问答</h1></section>
+ <div class="mail-tools"><nav class="filters" aria-label="筛选问题">${Object.entries(boxes)
    .map(([k, v]) => button('filter', v, '', 'bare', `data-value="${k}"`))
    .join('')}</nav>
- <label class="search">${icon('search')}<input type="search" id="mail-search" aria-label="搜索信件" placeholder="搜索标题、成员或角色"></label></div>
+ <label class="search">${icon('search')}<input type="search" id="mail-search" aria-label="搜索问题" placeholder="搜索标题、成员或角色"></label></div>
  <div id="letters" class="panel"></div><div id="more"></div>`
   offset = 0
   $('#mail-search').maxLength = 60
@@ -113,15 +104,19 @@ export async function renderMail() {
     return renderMail()
   }
   $$('[data-action=filter]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.value === S.filter))
-  $('#letters').innerHTML =
+  updateList(
+    '#letters',
     found.map((l) => row(l)).join('') ||
-    `<div class="empty">${studio('chick', 'letter')}<h3>${q ? '没有匹配的信件' : S.filter === 'pending' ? '目前都处理完了' : '这里还没有协作记录'}</h3><p>${q ? '试试同事的名字或标题中的关键词。' : '在项目会话中用 /desk:delegate 发起协作。'}</p>${button('agents', '找 Agent', 'crew', 'soft')}</div>`
-  $('#more').innerHTML =
+      `<div class="empty">${studio('chick', 'letter')}<h3>${q ? '没有匹配的问题' : S.filter === 'pending' ? '目前都处理完了' : '还没有问题'}</h3><p>${q ? '试试同事的名字或标题中的关键词。' : '在项目会话中用 /desk:delegate 提问。'}</p>${button('agents', '找 Agent', 'crew', 'soft')}</div>`,
+  )
+  updateList(
+    '#more',
     result.total > pageLength
       ? `<div class="between">
    ${button('newer', '上一页', '', 'soft', offset ? '' : 'disabled')}<small>${offset + 1}–${offset + found.length} / ${result.total}</small>
    ${button('older', '下一页', '', 'soft', result.more ? '' : 'disabled')}</div>`
-      : ''
+      : '',
+  )
   draw(true)
 }
 actions.filter = (b) => {
@@ -186,8 +181,12 @@ function progress(l) {
   const peer = other(l),
     sender = mine(l)
   const words = {
-    open: sender ? '等待对方在原会话确认接单。' : '在对应项目会话中查看信封、接单或婉拒。',
-    accepted: sender ? '对方正在处理。' : '请回到原会话取件，准备答复。',
+    open: sender ? '等待对方确认。' : '在对应项目会话中选择「我来处理」或「婉拒」。',
+    accepted: sender
+      ? l.picked_at
+        ? '对方已在原会话查看问题。'
+        : '等待对方打开问题。'
+      : '回到原会话查看问题并答复。',
     replied: sender ? '回到发起委派的会话，查看已发布的答复。' : '答复已发布。',
   }
   const action =
@@ -198,22 +197,22 @@ function progress(l) {
         : '/desk:inbox 信封 ' + l.id
   const card = findAgent(l.agent_id)
   show(
-    '协作动态',
+    '问题进度',
     `<div class="screen sample-room">${studio(card?.avatar || peer.avatar, 'letter')}
    <div><span class="eyebrow">${sender ? '给' : '来自'} ${e(peer.name)}</span><h3>${e(l.agent_name)}</h3>
    <p>${e(l.project || '项目 Agent')}</p></div></div>
    <div class="between"><h3>${e(l.topic)}</h3>${tag(l)}</div>
    <div class="timeline">${[
      ['已发出', l.sent],
-     ['已接单', l.accepted],
-     ['会话取件', l.picked_at],
+     ['已确认', l.accepted],
+     ['处理中', l.picked_at],
+     ['已答复', l.replied_at],
      [label(l), !['open', 'accepted'].includes(l.state) ? l.updated : null],
    ]
      .filter(([, at]) => at)
      .map(([step, at]) => `<div><strong>${step}</strong><span>${date(at)}</span></div>`)
      .join('')}</div>
    ${words[l.state] ? `<p>${words[l.state]}</p>${commandBox(action)}` : ''}
-   ${hint('这里仅显示进度，任务正文和答复在双方的 Claude Code 会话里查看。')}
    <div class="form-actions">${button('letter', '刷新进度', 'eye', 'soft', `data-id="${l.id}"`)}${button('close', '关闭', '', 'primary')}</div>`,
   )
 }
@@ -238,13 +237,13 @@ function view(l, preview = false) {
   if (l.state === 'draft') {
     next = button('editLetter', '修改', '', 'soft') + act('publish', '确认发送', 'primary', 'send')
     note = l.agent_id
-      ? '接单后，仅指定角色绑定的会话可读取。'
-      : '收件人接单后，可让自己的 Claude Code 读取这封信。'
+      ? '确认后，仅指定角色绑定的会话可读取。'
+      : '收件人确认后，可让自己的 Claude Code 读取这封信。'
   } else if (!sender && l.state === 'open') {
-    next = act('decline', '婉拒', 'soft') + act('accept', '接单并允许 Claude 读取', 'primary', 'check')
+    next = act('decline', '婉拒', 'soft') + act('accept', '我来处理', 'primary', 'check')
     note = l.agent_id
-      ? '旧版委派接单后，可在原客户端读取，也可以在这里手写回复。'
-      : '接单只授权读取这封信。你可以手写回复，也可请本机 Claude Code 起草。'
+      ? '确认后，绑定的会话可以读取问题。也可以直接在这里答复。'
+      : '确认后，本机 Claude Code 可以读取问题并协助起草答复。'
   } else if (!sender && l.state === 'accepted') {
     if (preview && draft) {
       body = section('即将分享的答复', draft.answer, draft.source, 'green')
@@ -262,10 +261,10 @@ function view(l, preview = false) {
   } else if (sender && ['open', 'accepted'].includes(l.state)) {
     note =
       l.state === 'open'
-        ? '等对方接单。超时后，信件会自动关闭。'
+        ? '等对方确认。超时后，信件会自动关闭。'
         : l.agent_id && !l.picked_at
-          ? '对方已接单，绑定会话还没有取件。同事也可以直接手写答复。'
-          : '对方已经接单。答复发布后，你会在信箱中看到。'
+          ? '对方已确认，还未在会话打开问题。同事也可以直接答复。'
+          : '对方已确认。答复发布后，你会在信箱中看到。'
     next = button('close', '知道了', '', 'primary')
   } else if (l.answer) {
     body = section('已发布答复', l.answer, l.source, 'green')
@@ -289,7 +288,7 @@ function view(l, preview = false) {
     `<div class="reading" data-letter="${l.id}">
   <div class="to-person">${avatar(p.avatar, 46)}<span><small>${sender ? '寄给' : '来自'} · 成员 #${p.id.slice(0, 5)}</small><strong>${person(p)}</strong></span>${tag(l)}</div>
   ${l.agent_id ? `<div class="route-preview">${avatar(findAgent(l.agent_id)?.avatar || 'mint', 40)}<div><small>指定 Agent · ${e(l.project || '项目会话')} · #${l.agent_id.slice(0, 6)}</small><strong>${e(l.agent_name)}</strong><p>${e(l.mission)}</p></div></div>` : ''}
-  ${l.picked_at ? `<div class="deadline">${icon('check', 15)}绑定会话已取件 · ${date(l.picked_at)}</div>` : ''}
+  ${l.picked_at ? `<div class="deadline">${icon('check', 15)}已在会话打开 · ${date(l.picked_at)}</div>` : ''}
   ${section(l.topic, l.question)}
   ${active ? `<div class="deadline">${icon('clock', 15)}${l.state === 'draft' ? '寄出后有效 ' + l.ttl + ' 小时，草稿保留至 ' : '截止 '}${date(l.expires)}</div>` : ''}
   ${body}${note ? hint(note) : ''}${actionsRow}
@@ -311,18 +310,15 @@ function view(l, preview = false) {
     })
     if (action === 'accept') {
       view(result)
-      toast('已接单，可以手写或交给 Claude Code 起草')
+      toast('已确认，可以回复了')
     } else {
       close()
       if (['publish', 'release'].includes(action)) {
-        S.flight = performance.now() + 1800
-        S.lastPeer = p.id
         S.filter = action === 'publish' ? 'sent' : 'received'
         offset = 0
       }
       if (action === 'done') {
         S.celebration = performance.now() + 3000
-        S.lastPeer = p.id
       }
       toast(
         {

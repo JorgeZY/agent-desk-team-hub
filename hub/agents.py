@@ -1,6 +1,7 @@
 """Session-bound directory. Public cards never contain session proofs or credentials."""
 
 import json
+import secrets
 
 from fastapi import HTTPException
 
@@ -10,7 +11,7 @@ from .security import Principal
 
 
 def conflict():
-    return HTTPException(409, "Agent 名片已变更或暂停接单，请重新选择并核对")
+    return HTTPException(409, "Agent 名片已变更或已暂停，请重新选择并核对")
 
 
 def card(row, user):
@@ -25,7 +26,11 @@ def card(row, user):
         "project": row["project"],
         "version": row["version"],
         "paused": bool(row["paused"]),
-        "online": bool(row["lease"] and row["seen"] > now() - LEASE_SECONDS),
+        **(
+            {"online": bool(row["lease"] and row["seen"] > now() - LEASE_SECONDS)}
+            if user.kind == "agent" and not user.scope
+            else {}
+        ),
         "here": user.id == row["owner"] and user.route == row["binding"],
         "plugin_ready": bool(row["plugin_ready"]),
     }
@@ -74,8 +79,6 @@ def published(db, user, agent_id):
 
 def create(db, user: Principal, body: m.Agent):
     route = user.bound()
-    self_avatar = db.execute("SELECT avatar FROM members WHERE id=?", (user.id,)).fetchone()[0]
-    fields = values(body, self_avatar)
     found = db.execute(
         SELECT + " WHERE a.owner=? AND a.name_key=?", (user.id, body.name.casefold())
     ).fetchone()
@@ -91,6 +94,16 @@ def create(db, user: Principal, body: m.Agent):
     if db.execute("SELECT count(*) FROM agents WHERE owner=?", (user.id,)).fetchone()[0] >= 32:
         raise HTTPException(409, "每人最多可创建 32 个项目角色")
     at, agent_id = now(), uid()
+    # The plugin rolls its own portrait locally. Older clients can also omit one.
+    presets = {"fox", "raccoon", "chick", "snow", "panda", "mint"}
+    taken = {
+        row[0]
+        for row in db.execute(
+            "SELECT avatar FROM agents WHERE owner=? UNION SELECT avatar FROM members WHERE id=?",
+            (user.id, user.id),
+        )
+    }
+    fields = values(body, secrets.choice(sorted(presets - taken or presets)))
     db.execute(
         """INSERT INTO agents
            (id,owner,binding,name,name_key,mission,skills,project,avatar,created,seen,lease)
@@ -146,8 +159,6 @@ def pulse(db, user):
             "UPDATE agents SET seen=?,lease=? WHERE " + where,
             (at, user.credential, *args),
         )
-        if any(not r["lease"] or r["seen"] <= at - LEASE_SECONDS for r in rows):
-            alert(db, EVERYONE)
     head = db.execute(
         """SELECT count(*) OVER () AS pending,l.id FROM letter_routes r JOIN letters l ON l.id=r.letter
            JOIN agents a ON a.id=r.agent_id

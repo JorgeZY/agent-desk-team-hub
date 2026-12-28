@@ -1,22 +1,22 @@
 import { face, room, town } from './art.js'
-import { renderDesk } from './desk.js'
 
 export const $ = (selector, root = document) => root.querySelector(selector)
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
+// A background refresh with identical results should preserve keyboard focus and sprites.
+export function updateList(selector, content) {
+  const list = $(selector)
+  if (list.rendered === content) return
+  list.innerHTML = content
+  list.rendered = content
+}
 export const S = {
   me: null,
   members: [],
   agents: [],
-  links: [],
-  letters: [],
   tab: 'town',
   filter: 'pending',
   pendingCount: 0,
-  online: false,
-  pins: [],
   celebration: 0,
-  flight: 0,
-  scene: null,
 }
 export const actions = {},
   forms = {}
@@ -27,24 +27,16 @@ export const e = (value) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
-export const roles = [
-  { avatar: 'fox', agent: '赤豆', species: '赤狐', role: '销售', skills: ['客户需求', '跟进'] },
-  { avatar: 'raccoon', agent: '山狸', species: '小浣熊', role: '产品', skills: ['产品资料', '需求澄清'] },
-  { avatar: 'chick', agent: '米粒', species: '小黄鸡', role: '售前', skills: ['演示排期', '解决方案'] },
-  { avatar: 'snow', agent: '小雪', species: '雪狐', role: '前端', skills: ['界面', '交互'] },
-  { avatar: 'panda', agent: '墨团', species: '熊猫', role: '后端', skills: ['接口', '数据模型'] },
-  { avatar: 'mint', agent: '薄荷', species: '芽芽', role: '测试', skills: ['回归测试', '验收'] },
-]
-export const status = { available: '可协作', focus: '专注中', away: '暂离' }
+export const portraits = [
+  ['fox', '赤狐'],
+  ['raccoon', '小浣熊'],
+  ['chick', '米粒'],
+  ['snow', '雪狐'],
+  ['panda', '墨团'],
+  ['mint', '薄荷'],
+].map(([avatar, name]) => ({ avatar, name }))
 export const member = (id) =>
-  S.members.find((p) => p.id === id) ?? {
-    id,
-    name: '已离开的成员',
-    avatar: 'panda',
-    skills: [],
-    role: '',
-    agent: '',
-  }
+  S.members.find((p) => p.id === id) ?? { id, name: '已离开的成员', avatar: 'panda' }
 export const peers = () => S.members.filter((p) => p.active && p.id !== S.me.id)
 export const date = (stamp) =>
   new Intl.DateTimeFormat('zh-CN', {
@@ -64,11 +56,17 @@ export function age(stamp) {
         ? Math.floor(elapsed / 60) + ' 小时前'
         : date(stamp)
 }
-export const person = (p) => `${e(p.name)} · ${e(p.role)}`
-export const busy = (p) => (!p.active ? '已停用' : !p.online ? '离线' : status[p.availability])
-export const dot = (p) =>
-  `<i class="dot ${p.online && p.active ? p.availability : 'off'}" aria-hidden="true"></i>`
+export const person = (p) => e(p.name)
 const icons = {
+  left: 'M15 6l-6 6 6 6',
+  locate:
+    'M12 2v4m0 12v4M2 12h4m12 0h4 M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0 M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  sun: 'M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0',
+  sunset: 'M2 18h20M5 22h14M6 15a6 6 0 1 1 12 0M12 2v3M3 6l2 2m16-2-2 2',
+  moon: 'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11M18 2v6m-3-3h6',
+  spark: 'M10 3l2 7 7 2-7 2-2 7-2-7-6-2 6-2z M19 2v6m-3-3h6',
+  minus: 'M4 12h16',
+
   town: 'M2 10 8 4l6 6m-10 0v10h8V10m3-4h5v6l2 2m-8 6h6v-6h-5M7 20v-5h2v5',
   mail: 'M2 5h20v14H2z M2 6l10 8 10-8',
   pen: 'm4 16-1 5 5-1L21 7l-4-4z M14 6l4 4',
@@ -88,10 +86,6 @@ const icons = {
   eye: 'M2 12q10-15 20 0-10 15-20 0 M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   copy: 'M9 8h12v13H9z M5 16H3V3h12v2',
   bin: 'M3 6h18M9 3h6M6 6l1 15h10l1-15M10 10v7m4-7v7',
-  eraser: 'm3 13 10-10 8 8-10 10H8l-5-5z M7 9l9 8M9 21h12',
-  undo: 'M3 10h12a6 6 0 0 1 0 12H8 M9 4l-6 6 6 6',
-  redo: 'M21 10H9a6 6 0 0 0 0 12h7 M15 4l6 6-6 6',
-  mirror: 'M12 3v18 M8 6v12H2z M16 6v12h6z',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
   upload: 'M12 15V3m-5 5 5-5 5 5M4 16v5h16v-5',
   plug: 'M8 3v5m8-5v5M4 8h16M6 8v4a6 6 0 0 0 12 0V8m-6 10v4',
@@ -115,7 +109,7 @@ export const submit = (label, symbol = 'next') =>
 export const hint = (text, kind = 'lock') => `<p class="hint">${icon(kind, 16)}<span>${e(text)}</span></p>`
 export const back = () => button('close', '取消', '', 'soft')
 export const brand = () =>
-  `<button class="brand" type="button" data-action="home">${avatar('fox', 40)}<b>Agent Desk</b><span>TEAM HUB</span></button>`
+  `<button class="brand" type="button" data-action="home">${avatar('fox', 40)}<b>Agent Desk</b></button>`
 
 export async function api(path, method = 'GET', data) {
   const headers = { 'X-Desk': '1' }
@@ -193,40 +187,15 @@ export function draw(force = false) {
   if (!force && (document.hidden || t - drawing < 125)) return
   drawing = t
   const now = reduced.matches ? 750 : t
-  renderDesk($('#device-preview'), S.desk, now)
-  $$('canvas[data-face]').forEach((c, i) => face(c, c.dataset.face, now + i * 126))
-  $$('canvas[data-room]').forEach((c) =>
+  const root = modal.open && !force ? modal : document
+  $$('canvas[data-face]', root).forEach((c, i) => face(c, c.dataset.face, now + i * 126))
+  $$('canvas[data-room]', root).forEach((c) =>
     room(c, c.dataset.room, now, c.dataset.mode, c.dataset.guest || null, 1, S.celebration > t),
   )
-  const scene = $('#sky')
-  if (!scene) return
-  const cover = scene.hasAttribute('data-cover')
-  const tiny = !cover && scene.clientWidth < 650
-  const w = cover ? 380 : tiny ? 320 : 600,
-    h = cover ? 182 : tiny ? 168 : 112
-  if (scene.width !== w || scene.height !== h) {
-    scene.width = w
-    scene.height = h
-  }
-  const phase = 1 - (S.flight - t) / 1800
-  const peaks = town(
-    scene,
-    {
-      peer: 1,
-      flight: phase >= 0 && phase <= 1 && !reduced.matches ? 1 : 0,
-      phase,
-      lights: S.pins.map((p) => p?.online),
-      party: S.celebration > t && !reduced.matches,
-    },
-    now,
-    cover,
-  )
-  if (!cover)
-    $$('.pin').forEach((b, i) => {
-      const peak = peaks[i]
-      b.style.left = (peak[0] * 100) / w + '%'
-      b.style.bottom = ((h - peak[1]) * 100) / h + '%'
-    })
+  if (root === modal) return
+  const cover = $('#sky')
+  if (cover) town(cover, { peer: 1 }, now, true)
+  S.paintTown?.(now)
 }
 setInterval(() => draw(), 150)
 export function fail(error) {
@@ -244,7 +213,7 @@ export function fail(error) {
 }
 async function pending(target, fn) {
   if (target?.disabled) return
-  const lock = target && !target.closest('.paint-tools,.presets-grid')
+  const lock = target && !target.closest('.presets-grid,.map-view')
   if (lock) target.disabled = true
   try {
     await fn()

@@ -68,7 +68,7 @@ class Person:
 def pair(port, owner):
     client = Person(port)
     setup = client.call("pair/start", method="POST")
-    owner.call("pair/approve", data={"code": setup["code"], "with_desk": True})
+    owner.call("pair/approve", data={"code": setup["code"], "with_desk": True, "with_topics": True})
     grant = client.call("pair/claim", data={"claim": setup["claim"]})
     assert grant["screen"] and grant["token"]
     return grant
@@ -118,11 +118,8 @@ class Instance:
                     "code": invite,
                     "handle": "demo" + str(i),
                     "password": pw,
-                    "role": "产品",
                     "name": "体验员" + str(i),
                     "avatar": "fox",
-                    "agent": "赤豆",
-                    "skills": ["资料核对"],
                 },
             )
             return user
@@ -134,6 +131,8 @@ class Instance:
         ):
             assert market.testzip() is None
             assert "plugins/desk/hooks/hooks.json" in market.namelist()
+            assert "plugins/desk/lib/portrait.mjs" in market.namelist()
+            assert "plugins/desk/skills/avatar/SKILL.md" in market.namelist()
             assert (
                 json.loads(market.read(".claude-plugin/marketplace.json"))["name"] == "agent-desk"
             )
@@ -142,7 +141,9 @@ class Instance:
             people = list(
                 pool.map(lambda i: register(i + 1, codes[i]["code"], Person(self.port)), range(14))
             )
-            assert len(first.call("members")["members"]) == 15
+            residents = first.call("members")["members"]
+            assert len(residents) == 15
+            assert all(set(r) == {"name", "avatar", "version", "id", "active"} for r in residents)
 
             def setup_pair(i):
                 owner = ([first] + people)[i]
@@ -220,13 +221,32 @@ class Instance:
         assert sender.desk.call("desk") == first.call("desk")
         assert first.call("desk")["team"]["pending"] == 14
         assert len(first.call("desk")["team"]["slots"]) == 3
-        print("PASS 15 members, 14 private exchanges, 3 Desk slots", flush=True)
+        for api, _ in pairs:
+            api.desk.web.addheaders.append(("X-Desk-Feed", "2"))
+        assert "feed" not in first.call("desk")["team"]
+        sent = sender.desk.call("desk")["team"]["feed"]
+        assert len(sent["out"]) == 6 and not sent["in"]
+        assert sent["notice"] == sent["out"][0]["key"]
+        for row in sent["out"]:
+            assert row["stage"] == "replied"
+            assert set(row) == {"peer", "agent", "avatar", "topic", "stage", "key"}
+        for i, (peer, _) in enumerate(pairs[1:]):
+            received = peer.desk.call("desk")["team"]["feed"]
+            assert not received["out"] and len(received["in"]) == 1
+            record = received["in"][0]
+            assert record["peer"] == "体验员0" and record["agent"] == peer.card["name"]
+            assert record["topic"] == f"资料核对 {i}" and record["stage"] == "replied"
+        print(
+            "PASS 15 members, 14 exchanges, 3 legacy slots, private two-way question displays",
+            flush=True,
+        )
         snapshot = self.manage("backup")
         self.compose("restart", "hub")
         self.up()
         assert len(first.call("letters")["items"]) == 14
         assert len(first.call("agents")["agents"]) == 30
         assert sender.call("letters?view=assigned")["total"] == 14
+        assert sender.desk.call("desk")["team"]["feed"] == sent
         for i, letter in enumerate(ids):
             assert "answer" not in first.call("letters/" + letter)
             assert sender.call("letters/" + letter)["answer"] == f"演示版 {i}"
@@ -255,7 +275,7 @@ class Instance:
                 user.call("login", data={"handle": "demo0", "password": pw})
                 assert len(user.call("members")["members"]) == 15
                 agents = user.call("agents")["agents"]
-                assert len(agents) == 30 and not any(a["online"] for a in agents)
+                assert len(agents) == 30 and all("online" not in a for a in agents)
                 assert len(user.call("letters")["items"]) == 14
                 assert user.call("tokens") == []
                 renewed = Person(restored.port, pair(restored.port, user)["token"], sender.route)

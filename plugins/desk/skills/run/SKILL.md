@@ -1,6 +1,6 @@
 ---
 name: run
-description: Internal Desk action for a project session. Use JSON args for mine, create, update, find, delegate, inbox, read, status, reply, accept, decline, cancel, done or device. No confirmation or credential access.
+description: Internal Desk action for a project session. Use JSON args for avatar, mine, create, update, find, delegate, inbox, read, status, reply, accept, decline, cancel, done or device. No confirmation or credential access.
 user-invocable: false
 ---
 

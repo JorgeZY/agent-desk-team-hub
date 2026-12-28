@@ -16,7 +16,7 @@ import {
   main,
   peers,
   person,
-  roles,
+  portraits,
   show,
   submit,
   toast,
@@ -31,25 +31,19 @@ export function access(first = false, join = false, code = '') {
   S.first = first
   const register = first || join
   $('#header').innerHTML = brand() + button('guide', '协作指南', 'help', 'bare')
-  $('#footer').innerHTML = '<span>AGENT DESK <b>✦</b> TEAM HUB</span><span>仅凭团队邀请加入</span>'
   main.innerHTML = `<section class="access ${register ? 'wide' : ''}">
    <div class="welcome">
-    <div class="welcome-title"><span class="eyebrow"><i></i> CLAUDE CODE</span>
-     <h1>让 Claude 去串门</h1>
-     <p>找到懂这个问题的项目 Agent。<br>用各自的 Claude Code 协作，<br>在小镇看进度，在小屏看待办。</p>
-    </div>
+    <div class="welcome-title"><h1>团队小镇</h1><p>带上你的 Agent，来找同事聊聊。</p></div>
     <canvas id="sky" data-cover width="380" height="182" aria-label="落日下的团队小镇与三位像素伙伴"></canvas>
-    <div class="steps"><span>${icon('pen')}起草</span>${icon('next', 14)}<span>${icon('mail')}接单</span>${icon('next', 14)}<span>${icon('check')}带回答复</span></div>
    </div>
    <div class="entry">
-    <span class="eyebrow">${first ? 'FIRST VISIT' : register ? 'NEW NEIGHBOR' : 'WELCOME BACK'}</span>
     <h2>${first ? '建立团队小镇' : register ? '加入团队小镇' : '欢迎回到小镇'}</h2>
     ${first ? `<p class="small">第一个账号将成为管理员。在部署目录运行下面的命令获取一次性建镇码。</p><div class="code-row"><code id="bootstrap">docker compose exec hub python -m hub.manage bootstrap</code>${iconBtn('copy', '复制命令', 'copy', 'data-field="bootstrap"')}</div>` : ''}
     <form data-form="${register ? 'join' : 'login'}">
      ${register ? `<label>${first ? '建镇码' : '邀请码'}<input required type="password" name="code" autocomplete="off" value="${e(code)}" placeholder="${first ? 'setup_…' : 'join_…'}"></label>` : ''}
      <div class="${register ? 'fields' : ''}">${account}${register ? '<label>显示名<input required name="name" maxlength="20" placeholder="同事如何称呼你" autocomplete="nickname"></label>' : ''}</div>
      ${password('password', register ? '设置密码' : '密码', register ? 'new-password' : 'current-password')}
-     ${register ? `<fieldset><legend>选择个人形象 <small>稍后可在设置里自定义</small></legend><div class="choices">${roles.map((p, i) => `<label><input type="radio" name="preset" value="${i}" ${!i ? 'checked' : ''}><span>${avatar(p.avatar, 36)}${p.role}</span></label>`).join('')}</div></fieldset>` : ''}
+     ${register ? `<fieldset><legend>选择个人形象 <small>稍后可用 AI 生成</small></legend><div class="choices">${portraits.map((p, i) => `<label><input type="radio" name="preset" value="${i}" ${!i ? 'checked' : ''}><span>${avatar(p.avatar, 36)}${p.name}</span></label>`).join('')}</div></fieldset>` : ''}
      ${submit(first ? '建立小镇' : register ? '加入小镇' : '进入小镇')}
     </form>
     ${first ? '' : `<div class="alternate">${register ? '已有账号？' : '第一次来？'}${button(register ? 'login' : 'join', register ? '登录' : '使用邀请码加入', '', 'link')}</div>`}
@@ -60,9 +54,9 @@ export function access(first = false, join = false, code = '') {
 actions.join = () => access(false, true)
 actions.login = () => access()
 forms.join = async (data) => {
-  const { avatar, role, agent, skills } = roles[Number(data.preset)]
+  const { avatar } = portraits[Number(data.preset)]
   delete data.preset
-  const profile = await api('/join', 'POST', { ...data, avatar, role, agent, skills })
+  const profile = await api('/join', 'POST', { ...data, avatar })
   await S.start(profile)
 }
 forms.login = async (data) => S.start(await api('/login', 'POST', data))
@@ -71,7 +65,7 @@ actions.guide = () =>
   show(
     '小镇协作指南',
     `
- <div class="guide">${roles
+ <div class="guide">${portraits
    .slice(0, 3)
    .map(
      (p, i) => `<article>${avatar(p.avatar, 55)}
@@ -79,7 +73,7 @@ actions.guide = () =>
    [
      '安装 desk 插件，配对后在项目会话里输入 /desk:agent 和职责。不同角色可以分别绑定不同会话。',
      '在自己的 Claude Code 里用 /desk:find 查找专长，再用 /desk:delegate 说明需求。核对本地预览后，亲自输入确认命令。',
-     '接收方在原会话里用 /desk:inbox 接单、读取，再用 /desk:reply 回答。Agent Desk 只显示待办摘要。',
+     '收到问题后，在原会话用 /desk:inbox 确认处理或婉拒。用 /desk:reply 答复。',
    ][i]
  }</p></div></article>`,
    )
@@ -91,7 +85,7 @@ actions.guide = () =>
 actions.settings = () => {
   const me = S.me
   const rows = [
-    ['workshop', '个人形象', '绘制像素头像、修改个人资料', 'paint'],
+    ['workshop', '个人形象', '改名或用 AI 生成头像', 'paint'],
     ['connect', '连接插件', '配对 Claude Code 和 Agent Desk', 'plug'],
     ...(me.admin
       ? [
@@ -99,12 +93,13 @@ actions.settings = () => {
           ['manage', '成员管理', '查看成员和停用账号', 'crew'],
         ]
       : []),
+    ['guide', '协作指南', '创建角色、提问与答复', 'help'],
     ['password', '修改密码', '同时注销其他设备并撤销所有令牌', 'lock'],
   ]
   show(
     '小镇设置',
     `
- <div class="person-block">${avatar(me.avatar, 60)}<div><h3>${e(me.name)} ${me.admin ? '<span class="tag">管理员</span>' : ''}</h3><p>@${e(me.handle)} · ${e(me.agent)}</p></div></div>
+ <div class="person-block">${avatar(me.avatar, 60)}<div><h3>${e(me.name)} ${me.admin ? '<span class="tag">管理员</span>' : ''}</h3><p>@${e(me.handle)}</p></div></div>
  <div class="options">${rows.map(([id, name, info, symbol]) => `<button type="button" data-action="${id}">${icon(symbol, 21)}<span><strong>${name}</strong><small>${info}</small></span>${icon('right')}</button>`).join('')}</div>
  <div class="form-actions">${button('logout', '退出登录', 'logout', 'soft')}</div>`,
     'narrow',
@@ -161,7 +156,7 @@ actions.manage = () =>
    peers()
      .map(
        (p) =>
-         `<div>${avatar(p.avatar, 42)}<span><strong>${person(p)}</strong><small>#${p.id.slice(0, 8)} · ${e(p.agent)}</small></span>${button('disable', '停用', '', 'mini', `data-id="${p.id}"`)}</div>`,
+         `<div>${avatar(p.avatar, 42)}<span><strong>${person(p)}</strong><small>#${p.id.slice(0, 8)}</small></span>${button('disable', '停用', '', 'mini', `data-id="${p.id}"`)}</div>`,
      )
      .join('') || '<p class="small">暂无其他成员。</p>'
  }</div>`,
@@ -205,7 +200,8 @@ actions.connect = async () => {
    <details ${tokens.some((t) => t.scope === 'plugin') ? '' : 'open'}><summary>安装插件和获取配对码</summary>${setupCommands()}</details></section>
    <form data-form="pair" class="pair-form">
     <label>本机配对码<input name="code" autocomplete="off" autocapitalize="characters" required maxlength="9" placeholder="8 位字母与数字"></label>
-    <label class="desk-choice"><input type="checkbox" name="screen"><span><strong>同时连接我的 Agent Desk</strong><small>允许本机 Bridge 读取待办数量、处理阶段、协作人及角色形象。设备不能读取正文或代表你确认。</small></span></label>
+    <label class="desk-choice"><input type="checkbox" name="screen"><span><strong>连接我的 Agent Desk</strong><small>在设备上显示待办、同事和 Agent 形象。</small></span></label>
+    <label class="desk-choice topic-choice" hidden><input type="checkbox" name="topics"><span><strong>显示提问记录和标题</strong><small>小屏能看到我发出和收到的问题标题、提问人、Agent 和进度。正文与答复留在原会话。</small></span></label>
     ${hint('只输入自己刚在 Claude Code 里生成的配对码。此电脑将能以你的身份处理团队委派。')}
     <div class="form-actions">${submit('确认配对', 'plug')}</div>
    </form>
@@ -214,17 +210,34 @@ actions.connect = async () => {
      tokens
        .map(
          (t) => `<div><span><strong>${e(t.label)} · #${t.id.slice(0, 5)}</strong>
-    <small>${t.scope === 'screen' ? (t.seen && Date.now() / 1000 - t.seen < 30 ? '摘要同步中' : '等待 Bridge') + ' · 随插件 #' + t.parent.slice(0, 5) : t.scope === 'legacy' ? '旧版客户端' : '个人插件'} · ${date(t.expires)} 到期</small></span>
+    <small>${t.scope === 'screen' ? (t.topics ? '提问记录与标题' : '仅待办摘要') : t.scope === 'legacy' ? '旧版客户端' : '个人插件'} · ${date(t.expires)} 到期</small></span>
+    ${t.scope === 'screen' ? button('toggleTopics', t.topics ? '隐藏标题' : '显示标题', '', 'mini', `data-id="${t.id}" data-enabled="${t.topics ? '0' : '1'}"`) : ''}
     ${button('revokeToken', '断开', '', 'mini', `data-id="${t.id}" data-scope="${e(t.scope)}"`)}</div>`,
        )
        .join('') || '<p class="small">还没有已配对的设备。</p>'
    }</div>`,
   )
+  const screen = $('#modal [name=screen]')
+  screen.onchange = () => {
+    $('.topic-choice').hidden = !screen.checked
+    if (!screen.checked) $('#modal [name=topics]').checked = false
+  }
+}
+actions.toggleTopics = async (b) => {
+  const enabled = b.dataset.enabled === '1'
+  if (enabled && !confirm('允许这台 Agent Desk 显示我收发的问题标题、提问人、Agent 和进度？')) return
+  await api('/tokens/' + b.dataset.id + '/topics', 'PUT', { enabled })
+  await actions.connect()
+  toast(enabled ? '已允许显示提问记录' : '已关闭标题，下次同步生效')
 }
 forms.pair = async (data) => {
   const code = data.code.trim().replace(/[- ]/g, '').toUpperCase()
   if (!/^[A-Z2-9]{8}$/.test(code)) throw Error('请核对 8 位配对码。')
-  await api('/pair/approve', 'POST', { code, with_desk: data.screen === 'on' })
+  await api('/pair/approve', 'POST', {
+    code,
+    with_desk: data.screen === 'on',
+    with_topics: data.topics === 'on',
+  })
   show(
     '在原电脑完成连接',
     `<p>已授权。回到刚才的 Claude Code 会话，输入下面的命令完成配对。</p>

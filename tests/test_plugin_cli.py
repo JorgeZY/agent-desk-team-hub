@@ -120,6 +120,13 @@ def test_marketplace_session(tmp_path, lab, people, fake_model):  # noqa: F811
     assert "error" in invoke(draft["confirm"], str(uuid.uuid4()))
     created = invoke(draft["confirm"], sid, True)
     assert created["role"]["here"] and created["committed"] == "create"
+    pixels = ["0" * 16] + ["01" + "7" * 12 + "10"] * 14 + ["0" * 16]
+    drawing = invoke("/desk:avatar 一只像素方块", sid, True, {"op": "avatar", "pixels": pixels})
+    assert drawing["local_preview"] and drawing["description"]["pixels"] == pixels
+    assert user.get("me").json()["avatar"] != "".join(pixels)
+    assert invoke(drawing["confirm"], sid, True)["committed"] == "avatar"
+    assert user.get("me").json()["avatar"] == "".join(pixels)
+    assert user.get("agents").json()["agents"][0]["avatar"] == CARD["avatar"]
     assert not invoke("/desk:agent", str(uuid.uuid4()))["roles"][0]["here"]
     assert invoke("/desk:agent", sid, True)["roles"][0]["here"]
     assert invoke("/desk:disconnect", sid, True)["revoked"]

@@ -136,4 +136,8 @@ CREATE TABLE IF NOT EXISTS plugin_mail (
 CREATE TABLE IF NOT EXISTS plugin_agents (
   agent TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE
 );
-PRAGMA user_version=3;
+-- v4. A pre-existing display grant never gains access to titles by upgrading.
+CREATE TABLE IF NOT EXISTS screen_topics (
+  credential TEXT PRIMARY KEY REFERENCES connections(credential) ON DELETE CASCADE
+);
+PRAGMA user_version=4;

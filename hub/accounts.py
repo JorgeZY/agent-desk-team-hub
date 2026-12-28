@@ -146,7 +146,11 @@ def me(request: Request):
     with request.app.state.store.connect() as db:
         user = identify(request, db)
         row = find_member(db, user.id)
-        return own_profile(row) if user.kind == "browser" else public_profile(row)
+        return (
+            own_profile(row)
+            if user.kind == "browser"
+            else public_profile(row, legacy=not user.scope)
+        )
 
 
 @router.put("/me")
@@ -155,9 +159,9 @@ def update(request: Request, body: m.Edit):
         user = identify(request, db)
         user.human()
         row = db.execute(
-            """UPDATE members SET name=?,role=?,skills=?,agent=?,avatar=?,availability=?,
+            """UPDATE members SET name=?,avatar=?,
                version=version+1 WHERE id=? AND version=? RETURNING *""",
-            (*profile_values(body), user.id, body.version),
+            (body.name, body.avatar, user.id, body.version),
         ).fetchone()
         if not row:
             raise letters.conflict()
@@ -169,15 +173,17 @@ def update(request: Request, body: m.Edit):
 def members(request: Request, q: str = ""):
     with request.app.state.store.connect() as db:
         user = identify(request, db)
-        online = request.app.state.presence.users()
+        legacy = user.kind == "agent" and not user.scope
         profiles = []
         for row in db.execute("SELECT * FROM members ORDER BY created,rowid"):
-            p = public_profile(row)
+            p = public_profile(row, legacy=legacy)
             if not p["active"] and user.kind != "browser":
                 continue
-            text = " ".join([p["name"], p["agent"], p["role"], *p["skills"]])
+            text = (
+                " ".join([p["name"], p["agent"], p["role"], *p["skills"]]) if legacy else p["name"]
+            )
             if q.strip().casefold() in text.casefold():
-                profiles.append({**p, "online": p["id"] in online})
+                profiles.append(p)
         return {"self": user.id, "members": profiles}
 
 
@@ -190,12 +196,31 @@ def tokens(request: Request):
             dict(r)
             for r in db.execute(
                 """SELECT c.id,c.label,c.created,c.expires,coalesce(x.scope,'legacy') AS scope,
-                      x.parent,x.seen FROM credentials c LEFT JOIN connections x ON x.credential=c.id
+                      x.parent,x.seen,EXISTS(SELECT 1 FROM screen_topics s WHERE s.credential=c.id) AS topics
+                      FROM credentials c LEFT JOIN connections x ON x.credential=c.id
                       WHERE member=?
                AND kind='agent' AND expires>? ORDER BY created DESC""",
                 (user.id, now()),
             )
         ]
+
+
+@router.put("/tokens/{token_id}/topics")
+def topics(request: Request, token_id: m.ID, body: m.Topics):
+    with request.app.state.store.connect(write=True) as db:
+        user = identify(request, db)
+        user.human()
+        if not db.execute(
+            """SELECT 1 FROM credentials c JOIN connections x ON x.credential=c.id
+               WHERE c.id=? AND c.member=? AND x.scope='screen' AND c.expires>?""",
+            (token_id, user.id, now()),
+        ).fetchone():
+            raise HTTPException(404, "找不到这台 Agent Desk")
+        if body.enabled:
+            db.execute("INSERT OR IGNORE INTO screen_topics VALUES(?)", (token_id,))
+        else:
+            db.execute("DELETE FROM screen_topics WHERE credential=?", (token_id,))
+        return {"enabled": body.enabled}
 
 
 @router.post("/tokens", status_code=201)

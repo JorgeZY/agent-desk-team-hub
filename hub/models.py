@@ -44,8 +44,9 @@ Version = Annotated[int, Field(ge=1, le=2147483647)]
 
 class Profile(Model):
     name: Annotated[str, label(20)]
-    agent: Annotated[str, label(20)]
-    role: Annotated[str, label(20)]
+    # Compatibility input for older clients. New residents need only a name and portrait.
+    agent: Annotated[str, label(20)] = ""
+    role: Annotated[str, label(20)] = ""
     avatar: Avatar
     skills: list[Skill] = Field(default_factory=list, max_length=8)
     availability: Literal["available", "focus", "away"] = "available"
@@ -71,6 +72,20 @@ class Join(Profile):
 
 class Edit(Profile):
     version: Version
+
+
+class Portrait(Model):
+    avatar: Avatar
+    version: Version
+
+    @field_validator("avatar")
+    @classmethod
+    def visible(cls, value):
+        return Profile.visible(value)
+
+
+class Topics(Model):
+    enabled: bool
 
 
 class Login(Model):

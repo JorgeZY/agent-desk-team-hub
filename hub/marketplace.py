@@ -8,6 +8,7 @@ from zipfile import ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = (
     "agent",
+    "avatar",
     "confirm",
     "connect",
     "delegate",
@@ -28,6 +29,7 @@ FILES = (
     "plugins/desk/hooks/hooks.json",
     "plugins/desk/lib/link.mjs",
     "plugins/desk/lib/local.mjs",
+    "plugins/desk/lib/portrait.mjs",
     "plugins/desk/lib/work.mjs",
     *(f"plugins/desk/skills/{skill}/SKILL.md" for skill in SKILLS),
 )

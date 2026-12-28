@@ -159,15 +159,17 @@ def test_edit_pause_stale_draft_revoke_and_reconnect(lab, people):
     with lab.store.connect(write=True) as conn:
         conn.execute("UPDATE agents SET seen=?", (db.now() - 50,))
     lab.store.tick()
-    assert not a.get("agents").json()["agents"][0]["online"]
+    assert "online" not in a.get("agents").json()["agents"][0]
+    assert not lab.client(lab.token(a)).get("agents").json()["agents"][0]["online"]
     sent = action(a, fresh, "publish")
     accepted = action(b, sent, "accept")
     assert one.post("agents/pulse").json()["pending"] == 1
-    assert a.get("agents").json()["agents"][0]["online"]
+    assert lab.client(lab.token(a)).get("agents").json()["agents"][0]["online"]
     for token in b.get("tokens").json():
         assert b.delete("tokens/" + token["id"]).is_success
     assert one.post("agents/pulse").status_code == 401
-    assert not a.get("agents").json()["agents"][0]["online"]
+    assert "online" not in a.get("agents").json()["agents"][0]
+    assert not lab.client(lab.token(a)).get("agents").json()["agents"][0]["online"]
     restored = session(lab, lab.token(b), tag)
     assert restored.get("letters?view=assigned").json()["items"][0]["id"] == sent["id"]
     action(a, accepted, "cancel")
@@ -216,7 +218,7 @@ def test_existing_mail_upgrade_backup_and_rollback(tmp_path, lab, people):
     upgraded.initialize()
     upgraded.initialize()
     with upgraded.connect() as copy:
-        assert copy.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert copy.execute("PRAGMA user_version").fetchone()[0] == 4
         assert copy.execute("SELECT count(*) FROM credentials").fetchone()[0] == 0
         assert copy.execute("SELECT id FROM letters").fetchone()[0] == draft["id"]
         assert copy.execute("SELECT count(*) FROM agents").fetchone()[0] == 0

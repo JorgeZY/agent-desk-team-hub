@@ -206,3 +206,33 @@ def test_expired_preview_and_untrusted_event(tmp_path, lab, people):
     )
     assert "error" in desk.command("agent", session_id="not-a-session")
     assert desk.hook({"hook_event_name": "UserPromptSubmit", "prompt": "private"}) is None
+
+
+def test_local_avatar_and_independent_companions(tmp_path, lab, people):
+    _, a, b = people
+    plugin = Desk(tmp_path, "artist")
+    plugin.pair(lab, a)
+    assert plugin.command("avatar", "戴围巾的猫")["ready"]
+    rows = ["0" * 16] * 16
+    for invalid in [rows, rows[:-1], ["z" * 16] * 16, "11", ["1" * 17] * 16]:
+        assert "error" in plugin.run("avatar", pixels=invalid)
+    rows[5] = "0001aaaaaaa11000"
+    preview = plugin.run("avatar", pixels=rows)
+    assert preview["description"]["pixels"] == rows
+    assert a.get("me").json()["avatar"] == a.me["avatar"]
+    stale = plugin.run("avatar", pixels=rows)
+    assert plugin.confirm(preview)["committed"] == "avatar"
+    assert "error" in plugin.confirm(stale)
+    assert a.get("me").json()["avatar"] == "".join(rows)
+    assert b.get("me").json()["avatar"] == b.me["avatar"]
+    fields = {k: v for k, v in CARD.items() if k != "avatar"}
+    one = plugin.confirm(plugin.run("create", **fields))["role"]
+    repeat = plugin.confirm(plugin.run("create", **fields))["role"]
+    assert one == repeat and re.fullmatch("[0-9a-f]{256}", one["avatar"])
+    two = plugin.confirm(plugin.run("create", **{**fields, "name": "调研员"}))["role"]
+    changed = plugin.confirm(
+        plugin.run("update", agent_id=one["agent_id"], version=one["version"], mission="答疑")
+    )
+    assert changed["role"]["avatar"] == one["avatar"]
+    assert len({"".join(rows), one["avatar"], two["avatar"]}) == 3
+    assert "online" not in one

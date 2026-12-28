@@ -132,7 +132,14 @@ def detail(db, user: Principal, row):
     if "agent_id" not in row.keys():  # noqa: SIM118 - sqlite3.Row iterates values
         row = lookup(db, user, row["id"])
     if row["by_plugin"] and user.kind == "browser":
-        return summary(row)
+        record = summary(row)
+        if row["state"] == "done":
+            reply = db.execute(
+                "SELECT at FROM history WHERE letter=? AND action='release'", (row["id"],)
+            ).fetchone()
+            if reply:
+                record["replied_at"] = reply["at"]
+        return record
     data = {
         **summary(row),
         "mission": row["mission"],

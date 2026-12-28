@@ -1,4 +1,4 @@
-"""Prove a v1/v2-to-v3 Compose upgrade and a snapshot rollback in isolated volumes."""
+"""Prove a v1/v2/v3-to-v4 Compose upgrade and a snapshot rollback in isolated volumes."""
 
 import argparse
 import json
@@ -110,7 +110,7 @@ def upgrade(old_image):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--from-image", required=True, help="Locally retained Hub 0.1 or 0.2 image tag"
+        "--from-image", required=True, help="Locally retained Hub 0.1, 0.2 or 0.3 image tag"
     )
     if not __debug__:
         raise SystemExit("Run with Python assertions enabled")

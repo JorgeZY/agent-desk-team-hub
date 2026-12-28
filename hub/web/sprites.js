@@ -1,4 +1,4 @@
-// Hand-drawn, symmetric 16×16 bases for the workshop. Each row is its left half.
+// Six preset 16×16 portraits, at the same resolution as imported AI portraits.
 const bases = {
   fox: [
     '00100000',

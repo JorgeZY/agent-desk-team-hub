@@ -46,7 +46,7 @@ function mail(g, x, y, accent = '#c9603b', scale = 1) {
   rect(g, -1, 0, 1, 1, '#fff4bc')
   g.restore()
 }
-// Desk sprites share a transparent 16-color palette with the editor and preview protocol.
+// The same sixteen palette indices are used by AI portraits and Agent Desk.
 export const palette = [
   'transparent',
   '#38283e',
@@ -853,6 +853,7 @@ export function room(canvas, avatar, t, mode = 'idle', guest = null, v = 1, part
     }
   }
 }
+export { rect, line, disc, spark, rng, gradient, mail, cloud }
 function phaseWork(mode) {
   return mode === 'work' || mode === 'tests'
 }

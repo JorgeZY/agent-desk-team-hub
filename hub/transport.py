@@ -1,8 +1,6 @@
 """Same-origin HTTP and WebSocket transport. The socket only invalidates HTTP views."""
 
 import asyncio
-import threading
-from collections import Counter
 from contextlib import suppress
 from urllib.parse import urlsplit
 
@@ -95,34 +93,13 @@ class Guard:
         return await self.app(scope, read_once, secure)
 
 
-class Presence:
-    def __init__(self):
-        self.connections = Counter()
-        self.epoch = 0
-        self.lock = threading.Lock()
-
-    def change(self, member, delta):
-        with self.lock:
-            count = self.connections[member] + delta
-            if count <= 0:
-                del self.connections[member]
-            else:
-                self.connections[member] = count
-            if count == 0 or (delta == 1 and count == 1):
-                self.epoch += 1
-
-    def users(self):
-        with self.lock:
-            return set(self.connections)
-
-
 def inspect_session(store, cookie):
     with store.connect() as db:
         user = authenticate(db, cookie, "browser")
         version = db.execute(
             "SELECT sum(counter) FROM revisions WHERE audience IN (?,?)", (user.id, EVERYONE)
         ).fetchone()[0]
-        return user.id, version
+        return version
 
 
 async def changes(ws: WebSocket):
@@ -132,17 +109,15 @@ async def changes(ws: WebSocket):
         return
     cookie = ws.cookies.get(COOKIE)
     try:
-        member, _ = await run_in_threadpool(inspect_session, state.store, cookie)
+        await run_in_threadpool(inspect_session, state.store, cookie)
     except HTTPException:
         await ws.close(code=1008)
         return
     await ws.accept()
-    state.presence.change(member, 1)
     try:
         previous = None
         while True:
-            _, version = await run_in_threadpool(inspect_session, state.store, cookie)
-            current = (version, state.presence.epoch)
+            current = await run_in_threadpool(inspect_session, state.store, cookie)
             if current != previous:
                 await ws.send_json({"type": "sync"})
                 previous = current
@@ -160,5 +135,3 @@ async def changes(ws: WebSocket):
             await ws.close(code=1008)
     except WebSocketDisconnect:
         pass
-    finally:
-        state.presence.change(member, -1)

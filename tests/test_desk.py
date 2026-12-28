@@ -11,7 +11,7 @@ def test_minimal_projection_and_budget(lab, people):
     assert lab.client().get("desk").status_code == 401
     for user in (a, b):
         state = user.get("me").json()
-        profile = {k: state[k] for k in ("agent", "name", "avatar", "role", "skills", "version")}
+        profile = {k: state[k] for k in ("name", "avatar", "version")}
         update = {**profile, "avatar": "f" * 256, "agent": "🦊" * 20, "name": "📬" * 20}
         assert user.put("me", json=update).is_success
     assert a.get("desk").json()["team"]["slots"] == []

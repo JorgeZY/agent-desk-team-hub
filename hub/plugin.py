@@ -13,7 +13,7 @@ from pydantic import StringConstraints
 
 from . import letters
 from . import models as m
-from .db import digest, expire, now
+from .db import EVERYONE, alert, digest, expire, now
 from .marketplace import archive
 from .security import identify, issue
 
@@ -35,6 +35,7 @@ def download(request: Request):
 class Approval(m.Model):
     code: Annotated[str, StringConstraints(pattern=r"^[A-Z2-9]{8}$")]
     with_desk: bool = False
+    with_topics: bool = False
 
 
 class Exchange(m.Model):
@@ -77,6 +78,8 @@ def start(request: Request):
 
 @router.post("/pair/approve")
 def approve(request: Request, body: Approval):
+    if body.with_topics and not body.with_desk:
+        raise HTTPException(422, "请先选择连接 Agent Desk")
     with request.app.state.store.connect(write=True) as db:
         user = identify(request, db)
         user.human()
@@ -84,7 +87,12 @@ def approve(request: Request, body: Approval):
         if not db.execute(
             """UPDATE pairing SET approved_by=?,with_desk=? WHERE code=?
                AND expires>? AND approved_by IS NULL""",
-            (user.credential, body.with_desk, digest(body.code), now()),
+            (
+                user.credential,
+                2 if body.with_topics else int(body.with_desk),
+                digest(body.code),
+                now(),
+            ),
         ).rowcount:
             raise HTTPException(404, "配对码无效、已使用或已过期")
         return {"approved": True}
@@ -124,6 +132,11 @@ def claim(request: Request, body: Exchange):
         result = {"token": token, "member": member, "connection": key}
         if row["with_desk"]:
             result["screen"] = issue(db, member, "agent", "Agent Desk", scope="screen", parent=key)
+            if row["with_desk"] == 2:
+                db.execute(
+                    "INSERT INTO screen_topics SELECT id FROM credentials WHERE digest=?",
+                    (digest(result["screen"]),),
+                )
         return result
 
 
@@ -143,6 +156,21 @@ def disconnect(request: Request):
     with connected(request, write=True) as (db, user):
         db.execute("DELETE FROM credentials WHERE id=?", (user.credential,))
         return {"ok": True}
+
+
+@router.put("/plugin/avatar")
+def portrait(request: Request, body: m.Portrait):
+    """Only the signed-in member's portrait. A stale preview cannot overwrite a later edit."""
+    with connected(request, write=True) as (db, user):
+        row = db.execute(
+            """UPDATE members SET avatar=?,version=version+1 WHERE id=? AND version=?
+               RETURNING name, avatar, version""",
+            (body.avatar, user.id, body.version),
+        ).fetchone()
+        if not row:
+            raise letters.conflict()
+        alert(db, EVERYONE)
+        return dict(row)
 
 
 # The old account mailbox is deliberately not used for a plugin decision.

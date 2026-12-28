@@ -127,7 +127,7 @@ def test_profiles_avatars_and_revocation(lab, people):
     for image in ["0" * 256, "z" * 256, "1" * 257, "<svg onload='bad'>"]:
         assert a.put("me", json={**profile, "avatar": image}).status_code == 422
     robot = json.loads((Path(__file__).parents[1] / "docs/assets/robot.json").read_text())["pixels"]
-    assert a.put("me", json={**profile, "avatar": robot, "agent": "阿星"}).is_success
+    assert a.put("me", json={**profile, "avatar": robot, "name": "阿星"}).is_success
     assert a.put("me", json=profile).status_code == 409
     found = b.get("members", params={"q": "阿星"}).json()["members"]
     assert len(found) == 1 and found[0]["avatar"] == robot
@@ -297,9 +297,8 @@ def test_websocket_privacy_refresh_and_revocation(lab, people):
         connect(ws_url, proxy=None, origin=lab.url)
     with connect(ws_url, proxy=None, origin=lab.url, additional_headers=headers) as ws:
         assert json.loads(ws.recv(timeout=3)) == {"type": "sync"}
-        assert next(p for p in a.get("members").json()["members"] if p["id"] == b.me["id"])[
-            "online"
-        ]
+        person = next(p for p in a.get("members").json()["members"] if p["id"] == b.me["id"])
+        assert set(person) == {"id", "name", "avatar", "version", "active"}
         draft = a.post("letters", json=question(b)).json()
         with pytest.raises(TimeoutError):
             ws.recv(timeout=1.2)

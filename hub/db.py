@@ -8,8 +8,8 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 
-DB_VERSION = 3
-SUPPORTED_VERSIONS = (1, 2, DB_VERSION)
+DB_VERSION = 4
+SUPPORTED_VERSIONS = (1, 2, 3, DB_VERSION)
 EVERYONE = "*"
 LEASE_SECONDS = 45
 
@@ -51,11 +51,10 @@ def expire(db, at: int) -> None:
         db.execute("DELETE FROM replies WHERE letter=?", (row["id"],))
         event(db, row, None, "expire", at)
     db.execute("DELETE FROM credentials WHERE expires<=?", (at,))
-    if db.execute(
+    db.execute(
         "UPDATE agents SET seen=0,lease=NULL WHERE seen>0 AND (lease IS NULL OR seen<=?)",
         (at - LEASE_SECONDS,),
-    ).rowcount:
-        alert(db, EVERYONE)
+    )
     db.execute("DELETE FROM invites WHERE expires<=?", (at,))
     db.execute("DELETE FROM pairing WHERE expires<=?", (at,))
 
@@ -91,7 +90,7 @@ class Store:
             db.execute("PRAGMA journal_mode=WAL")
             sql = Path(__file__).with_name("schema.sql").read_text(encoding="utf8")
             if version < DB_VERSION:
-                # New databases and the additive v1/v2 migrations share one atomic script.
+                # Fresh databases and upgrades share the same atomic, additive script.
                 db.executescript("BEGIN IMMEDIATE;\n" + sql + "\nCOMMIT;")
         finally:
             db.close()

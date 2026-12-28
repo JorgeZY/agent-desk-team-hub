@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!requirements.txt
+!deploy/
+!deploy/wheels/
+!deploy/wheels/.gitkeep
+!deploy/wheels/*.whl
+!hub/
+!hub/*.py
+!hub/schema.sql
+!hub/web/
+!hub/web/**
+**/__pycache__
+**/*.pyc

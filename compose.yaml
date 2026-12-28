@@ -1,0 +1,29 @@
+name: agent-desk-team-hub
+services:
+  hub:
+    build:
+      context: .
+    image: agent-desk-team-hub:local
+    restart: unless-stopped
+    ports:
+      - "${HUB_BIND:-127.0.0.1}:${HUB_PORT:-47830}:8080"
+    environment:
+      HUB_ORIGIN: "${HUB_ORIGIN:-}"
+    volumes:
+      - hub-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 100
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+volumes:
+  hub-data:

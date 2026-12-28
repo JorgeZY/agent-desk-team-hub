@@ -1,0 +1,132 @@
+"""Agent Desk Team Hub. One process owns WebSocket presence, SQLite owns the mailbox."""
+
+import asyncio
+import logging
+import os
+import sqlite3
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+
+from fastapi import APIRouter, FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+
+from . import accounts, letters
+from . import models as m
+from .db import Store, expire, now
+from .security import RateLimit, identify
+from .transport import Guard, Presence, changes, clean_origin
+
+WEB = Path(__file__).parent / "web"
+router = APIRouter()
+
+
+@router.get("/letters")
+def inbox(
+    request: Request,
+    offset: int = Query(0, ge=0, le=1000000),
+    limit: int = Query(100, ge=1, le=100),
+):
+    with request.app.state.store.connect() as db:
+        return letters.inbox(db, identify(request, db), offset, limit)
+
+
+@router.get("/letters/{letter}")
+def detail(request: Request, letter: m.ID):
+    with request.app.state.store.connect() as db:
+        user = identify(request, db)
+        return letters.detail(db, user, letters.lookup(db, user, letter))
+
+
+def write(request, operation, *args):
+    with request.app.state.store.connect(write=True) as db:
+        user = identify(request, db)
+        request.app.state.limiter.check("letters", user.id, 120)
+        # Deadline is evaluated again inside this write lock, including after a long idle.
+        expire(db, now())
+        return operation(db, user, *args)
+
+
+@router.post("/letters", status_code=201)
+def prepare(request: Request, body: m.NewLetter):
+    return write(request, letters.create, body)
+
+
+@router.put("/letters/{letter}")
+def revise(request: Request, letter: m.ID, body: m.EditLetter):
+    return write(request, letters.edit, letter, body)
+
+
+@router.put("/letters/{letter}/reply")
+def save_reply(request: Request, letter: m.ID, body: m.Answer):
+    return write(request, letters.reply, letter, body)
+
+
+@router.post("/letters/{letter}/actions")
+def action(request: Request, letter: m.ID, body: m.Action):
+    return write(request, letters.transition, letter, body)
+
+
+async def maintain(store):
+    while True:
+        await asyncio.sleep(2)
+        try:
+            await run_in_threadpool(store.tick)
+        except sqlite3.Error:
+            logging.exception("SQLite housekeeping failed")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.store.initialize()
+    task = asyncio.create_task(maintain(app.state.store))
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+def create_app(folder=None, origin=None):
+    app = FastAPI(
+        title="Agent Desk Team Hub",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json",
+    )
+    state = app.state
+    state.store = Store(folder)
+    state.limiter = RateLimit()
+    state.presence = Presence()
+    state.origin = clean_origin(os.getenv("HUB_ORIGIN", "") if origin is None else origin)
+    state.secure = state.origin.startswith("https://")
+    app.add_middleware(Guard, origin=state.origin)
+    app.include_router(accounts.router, prefix="/api/v1")
+    app.include_router(router, prefix="/api/v1")
+    app.add_api_websocket_route("/api/v1/events", changes)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation(request, exc):
+        # Pydantic includes rejected input (e.g. passwords) in its default error response.
+        return JSONResponse({"detail": "格式或长度不正确，请检查输入"}, 422)
+
+    @app.get("/healthz", include_in_schema=False)
+    def health():
+        with state.store.connect() as db:
+            db.execute("SELECT id FROM members LIMIT 1")
+        return {"ok": True}
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(WEB / "index.html")
+
+    app.mount("/assets", StaticFiles(directory=WEB), name="assets")
+    return app
+
+
+app = create_app()

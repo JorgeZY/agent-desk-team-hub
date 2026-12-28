@@ -10,7 +10,7 @@ git -C ../agent-desk-personal apply --index ../agent-desk-team-hub/hardware/agen
 git -C ../agent-desk-personal write-tree
 ```
 
-Hub 目录名如有变化，调整两个相对路径。最后一行应输出 `2ccc5dc0db593507d25dbb268fe6b5552e768c3a`，与原工作站上的本地提交 `ad3c873de0df489602849fed6464b8d9e99bd95f` 的 Git 树完全相同。无需获取该本地提交。补丁 SHA-256 为 `4db275f35846fd0d67e5f65c0707ecb8f123e512f5eb88fea165abbeafae7834`。
+Hub 目录名如有变化，调整两个相对路径。最后一行应输出 `873a02d0bbe82ead1d27c1a924986ccaf559c04a`，与原工作站上的本地提交 `d455ac68542f38133f6b1c27adabd7fa2c377564` 的 Git 树完全相同。无需获取该本地提交。补丁 SHA-256 为 `b2784b730e385ced7030d6d12b9cefd488f09d501d80d0d3703ea8193d79c4c1`。
 
 将 `TEAM_HUB_DESK_REPO` 设为恢复后的硬件仓库绝对路径，回 Hub 运行 `uv run --locked --extra client python -m pytest -q tests/test_personal_api.py`。在硬件仓库中阅读 `docs/team-hub.md` 了解构建、打包和真机验收。参见 [Agent Desk 实现说明](../docs/AGENT_DESK.md)。
 

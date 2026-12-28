@@ -187,11 +187,14 @@ const setupCommands = () => {
   const preview = !local && location.protocol !== 'https:'
   const host = preview ? 'http://127.0.0.1:47830' : location.origin
   return `<ol class="setup-list">
-   <li>在 Claude Code 中添加团队插件市场。${setupLine('market', '/plugin marketplace add JorgeZY/agent-desk-team-hub')}</li>
+   <li>在 Claude Code 中添加团队插件市场。${setupLine('market', '/plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git')}
+    <details class="offline-market"><summary>没有仓库权限？</summary>
+     <p class="small">${preview ? '请在 Hub 主机本地页面或团队 HTTPS 站点下载市场包。' : '<a href="/api/v1/plugin/marketplace.zip" download>下载本地市场包</a>，解压到固定目录。'}将第一条命令中的网址换成解压目录的绝对路径，再按下方步骤安装。</p>
+    </details></li>
    <li>安装插件，按提示重新加载。${setupLine('install', '/plugin install desk@agent-desk')}</li>
    <li>${preview ? '当前是局域网预览。请在运行 Hub 的电脑上使用下面的命令。其他电脑需要团队 HTTPS 地址。' : '在自己的电脑上发起配对。'}${setupLine('connectCmd', '/desk:connect ' + host)}</li>
   </ol>
-  <p class="small">需要仓库读取权限和 Node.js 20 或更高版本。看不到命令时，运行 /reload-plugins 再试。</p>`
+  <p class="small">需要 Node.js 20 或更高版本。在线安装需要私有仓库读取权限。看不到命令时，运行 /reload-plugins 再试。</p>`
 }
 actions.connect = async () => {
   const tokens = await api('/tokens')

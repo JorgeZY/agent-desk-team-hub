@@ -15,7 +15,9 @@ import subprocess
 import tempfile
 import urllib.error
 import urllib.request
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -126,6 +128,15 @@ class Instance:
             return user
 
         register(0, code, first)
+        with (
+            first.web.open(first.base + "plugin/marketplace.zip", timeout=8) as response,
+            ZipFile(BytesIO(response.read())) as market,
+        ):
+            assert market.testzip() is None
+            assert "plugins/desk/hooks/hooks.json" in market.namelist()
+            assert (
+                json.loads(market.read(".claude-plugin/marketplace.json"))["name"] == "agent-desk"
+            )
         codes = first.call("invites", data={"count": 14})
         with concurrent.futures.ThreadPoolExecutor(6) as pool:
             people = list(

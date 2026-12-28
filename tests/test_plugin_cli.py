@@ -2,14 +2,15 @@
 
 import json
 import os
-import shutil
 import subprocess
 import uuid
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from test_agents import CARD
-from test_claude_cli import CLI, ROOT, fake_model  # noqa: F401
+from test_claude_cli import CLI, fake_model  # noqa: F401
 
 pytestmark = pytest.mark.skipif(
     not CLI, reason="set TEAM_HUB_CLAUDE_BIN to the Claude Code executable"
@@ -26,8 +27,9 @@ def test_marketplace_session(tmp_path, lab, people, fake_model):  # noqa: F811
     settings.mkdir()
     home = tmp / "isolated client"
     market = tmp / "private marketplace"
-    for name in [".claude-plugin", "plugins"]:
-        shutil.copytree(ROOT / name, market / name)
+    data = user.get("plugin/marketplace.zip").raise_for_status().content
+    with ZipFile(BytesIO(data)) as package:
+        package.extractall(market)
     env = {
         k: v
         for k, v in os.environ.items()

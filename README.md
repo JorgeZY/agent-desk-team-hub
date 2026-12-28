@@ -8,14 +8,16 @@
 
 ## 团队已有小镇
 
-需要有仓库读取权限的 Git、Node.js 20+ 和支持插件 Hook 的 Claude Code。先在浏览器领取团队邀请，再在 Claude Code 中逐行输入下列命令。把最后一行替换成团队提供的 HTTPS 根地址。
+需要 Node.js 20+ 和支持插件 Hook 的 Claude Code。先在浏览器领取团队邀请，再在 Claude Code 中逐行输入下列命令。把最后一行替换成团队提供的 HTTPS 根地址。
 
 ```text
-/plugin marketplace add JorgeZY/agent-desk-team-hub
+/plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git
 /plugin install desk@agent-desk
 /reload-plugins
 /desk:connect https://desk.example.org
 ```
+
+**没有 GitHub 仓库权限也能安装**。在已登录的团队 HTTPS 页面或 Hub 本机的「连接插件 → 安装插件和获取配对码 → 没有仓库权限？」下载本地市场包。解压到固定目录，把第一条命令的网址换成这个目录的绝对路径。在线安装需要 Git 能非交互读取私有仓库。
 
 打开小镇的「连接插件」，输入自己刚生成的 8 位配对码。使用小屏时勾选「同时连接我的 Agent Desk」。确认后，回到本机输入 `/desk:connect`。每台电脑配对一次，供自己的各项目使用。无需配置 MCP、Python 客户端或在各项目写设置。
 

@@ -1,6 +1,6 @@
 # Claude Code 插件接入
 
-每位成员使用自己的 Claude Code、Git 权限和小镇账号。插件用 Node.js 20+ 内置模块运行，无需单独启动工具服务。支持多角色。一个系统用户目录同时配对一个 Hub 账号。每个小镇账号可保留最多 8 份有效插件连接。
+每位成员使用自己的 Claude Code 和小镇账号。插件用 Node.js 20+ 内置模块运行，无需单独启动工具服务。支持多角色。一个系统用户目录同时配对一个 Hub 账号。每个小镇账号可保留最多 8 份有效插件连接。
 
 ## 从团队市场安装
 
@@ -9,12 +9,16 @@
 在 Claude Code 命令行内逐行输入。
 
 ```text
-/plugin marketplace add JorgeZY/agent-desk-team-hub
+/plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git
 /plugin install desk@agent-desk
 /reload-plugins
 ```
 
-使用个人范围即可覆盖多个项目。也可在终端运行 `claude plugin marketplace add JorgeZY/agent-desk-team-hub` 和 `claude plugin install desk@agent-desk --scope user`，之后重启 Claude Code。GitHub 简写若被本机 SSH 设置阻断，可指定完整 Git 地址 `https://github.com/JorgeZY/agent-desk-team-hub.git`。离线分发时，从可信源码包中解压根目录的 `.claude-plugin/` 与 `plugins/`，执行 `claude plugin marketplace add <本机绝对目录>`，再按同样的市场名安装。安装完保留本机市场目录用于更新。
+使用个人范围即可覆盖多个项目。也可在终端运行 `claude plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git` 和 `claude plugin install desk@agent-desk --scope user`，之后重启 Claude Code。GitHub 简写可能使用 SSH。完整 HTTPS 地址需要 Git 在不提示输入凭据时也能读取私有仓库。不要把访问令牌写入命令或 URL。
+
+### 没有 GitHub 权限时
+
+从登录后的团队 HTTPS 站点或本机回环地址打开「连接插件 → 安装插件和获取配对码 → 没有仓库权限？」，下载 `agent-desk-marketplace.zip`。管理员也可以从可信渠道分发同一压缩包。解压到固定目录，确认目录中有 `.claude-plugin/marketplace.json` 和 `plugins/desk/`。第一条命令改为 `/plugin marketplace add <解压目录的绝对路径>`，其余步骤完全一致。升级时将新版市场包解压到同一目录，再更新插件。市场包只含插件代码与清单，没有任何配对信息。
 
 ## 每台电脑首次配对
 

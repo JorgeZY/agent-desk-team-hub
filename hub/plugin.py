@@ -8,16 +8,28 @@ import secrets
 from contextlib import contextmanager
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import StringConstraints
 
 from . import letters
 from . import models as m
 from .db import digest, expire, now
+from .marketplace import archive
 from .security import identify, issue
 
 router = APIRouter()
 PAIR_TTL = 300
+
+
+@router.get("/plugin/marketplace.zip", response_class=Response)
+def download(request: Request):
+    with request.app.state.store.connect() as db:
+        identify(request, db).human()
+    return Response(
+        archive(),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="agent-desk-marketplace.zip"'},
+    )
 
 
 class Approval(m.Model):

@@ -35,6 +35,7 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 
 | 方法与路径 | 行为 |
 | --- | --- |
+| `GET /plugin/marketplace.zip` | 仅已登录浏览器，返回由 [文件白名单](../hub/marketplace.py) 生成的个人插件市场包，内容相同且不含账号、密钥、服务端源码和数据库 |
 | `POST /pair/start` | 无需登录，返回 `{code,claim,expires}`。8 位码交本人，随机 claim 留在插件，5 分钟有效。Hub 只存两者摘要 |
 | `POST /pair/approve` | 登录网页用 `{"code":"ABCD2345","with_desk":true}` 确认。只能认领一次，领取前注销浏览器会撤销待配对记录 |
 | `POST /pair/claim` | 插件提交 `{"claim":"…"}`，未确认返回 `{"pending":true}`。确认后一次性返回 `token,member,connection`，勾选才含 `screen` |

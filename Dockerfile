@@ -13,7 +13,10 @@ RUN groupadd --gid 10001 desk && useradd --uid 10001 --gid 10001 --no-create-hom
 COPY --from=dependencies /install/ /usr/local/
 WORKDIR /app
 COPY hub/ ./hub/
+COPY .claude-plugin/marketplace.json ./.claude-plugin/
+COPY plugins/desk/ ./plugins/desk/
 USER 10001:10001
+RUN python -c "from hub.marketplace import archive; archive()"
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=4s --start-period=5s --retries=3 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]

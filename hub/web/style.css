@@ -616,6 +616,8 @@ aside,
 }
 .link-intro p {margin: 3px 0 0; font-size:14px}
 .link-pane summary {margin-top: 12px; font-weight:700}
+.offline-market summary { font-size: 13px; }
+.offline-market a { font-weight: 700; color: #973815; text-underline-offset: 3px; }
 .link-pane .code-row { background:#fffdf8; border:1px solid #e8dfd3; min-width:0}
 .link-pane code {overflow-wrap:anywhere}
 .pair-form input[name=code] { text-transform:uppercase; letter-spacing:.18em; font-family:monospace; font-size:18px; }

@@ -1,13 +1,17 @@
 """Real HTTP. The browser authorizes a connection but cannot impersonate a project."""
 
+import json
 import secrets
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from zipfile import ZipFile
 
 from test_agents import CARD, session, task
 
 from hub import db as storage
 from hub import manage
+from hub.marketplace import FILES, ROOT
 
 
 def pair(lab, human, screen=False):
@@ -23,6 +27,32 @@ def pair(lab, human, screen=False):
     assert anon.post("pair/claim", json={"claim": p["claim"]}).status_code == 404
     assert ("screen" in result.json()) == screen
     return result.json()
+
+
+def test_private_market_download(lab, people):
+    owner, a, b = people
+    path = "plugin/marketplace.zip"
+    assert lab.client().get(path).status_code == 401
+    grant = pair(lab, a, True)
+    for token in (grant["screen"], grant["token"], lab.token(a)):
+        assert lab.client(token).get(path).status_code in (401, 403)
+    result = b.get(path).raise_for_status()
+    assert result.content == owner.get(path).content
+    assert result.headers["content-type"] == "application/zip"
+    assert result.headers["cache-control"] == "no-store"
+    assert "attachment" in result.headers["content-disposition"]
+    with ZipFile(BytesIO(result.content)) as package:
+        assert package.testzip() is None
+        assert set(package.namelist()) == set(FILES)
+        assert (
+            json.loads(package.read(".claude-plugin/marketplace.json"))["plugins"][0]["source"]
+            == "./plugins/desk"
+        )
+        for name in FILES:
+            assert package.read(name) == (ROOT / name).read_bytes().replace(b"\r\n", b"\n")
+        for pattern in ("**/SKILL.md", "**/*.mjs", "**/hooks.json"):
+            for file in (ROOT / "plugins/desk").glob(pattern):
+                assert file.relative_to(ROOT).as_posix() in FILES
 
 
 def test_pair_scope_and_revocation(lab, people):

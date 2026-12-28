@@ -788,7 +788,7 @@ HcmV?d00001
 
 diff --git a/docs/team-hub.md b/docs/team-hub.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..f15db7c8fa74ad7b792815d8947e1123502c3110
+index 0000000000000000000000000000000000000000..546f87ec0ce03094373a281983d3225e3eef28cb
 --- /dev/null
 +++ b/docs/team-hub.md
 @@ -0,0 +1,47 @@
@@ -800,10 +800,10 @@ index 0000000000000000000000000000000000000000..f15db7c8fa74ad7b792815d8947e1123
 +
 +## 接入步骤
 +
-+1. 在团队的 [Team Hub](https://github.com/JorgeZY/agent-desk-team-hub) 创建账号，准备 Node.js 20+ 和可读取该私有仓库的 Git 凭据。使用支持 `UserPromptExpansion`、`PostToolUse` 和插件 Hook 的 Claude Code。下列命令在 Claude Code 中逐行输入，地址换成实际 HTTPS 根地址。本机演示可换为 `http://127.0.0.1:47830`。
++1. 在团队的 [Team Hub](https://github.com/JorgeZY/agent-desk-team-hub) 创建账号，准备 Node.js 20+ 和支持 `UserPromptExpansion`、`PostToolUse` 及插件 Hook 的 Claude Code。下列命令在 Claude Code 中逐行输入，地址换成实际 HTTPS 根地址。本机演示可换为 `http://127.0.0.1:47830`。在线安装需要 Git 能读取私有仓库。没有权限时，在团队 HTTPS 页面或 Hub 本机登录后打开「连接插件」，下载本地市场包并解压到固定目录，把第一条命令的网址换成解压目录的绝对路径。
 +
 +```text
-+/plugin marketplace add JorgeZY/agent-desk-team-hub
++/plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git
 +/plugin install desk@agent-desk
 +/reload-plugins
 +/desk:connect https://desk.example.org

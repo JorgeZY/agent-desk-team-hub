@@ -3,11 +3,13 @@
 在需要保留项目上下文的会话中发布团队角色，找到同事，预览并确认委派。插件使用 Node.js 20+ 内置模块、Claude Code Skills 和 Hooks。没有需要额外安装的 MCP、npm 依赖或常驻 Agent 服务。
 
 ```text
-/plugin marketplace add JorgeZY/agent-desk-team-hub
+/plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git
 /plugin install desk@agent-desk
 /reload-plugins
 /desk:connect https://desk.example.org
 ```
+
+没有仓库权限时，在已登录的团队 HTTPS 站点或 Hub 本机的「连接插件」里下载本地市场包，解压到固定目录，把第一条命令的网址换成这个目录的绝对路径。
 
 使用自己的团队地址，在网页「连接插件」输入本机显示的码，再执行 `/desk:connect`。首次配对可以选择给小屏授予独立的只读权限。
 

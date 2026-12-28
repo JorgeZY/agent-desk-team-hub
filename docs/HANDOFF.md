@@ -8,7 +8,7 @@
 | --- | --- |
 | HTTP、WebSocket、权限和迁移 | [test_plugin.py](../tests/test_plugin.py) 覆盖配对竞争、过期、撤销、跨角色与旧版隔离、发送和恢复。其余 tests 保留旧 HTTP、MCP 进程和账号回归 |
 | 分发插件 | [test_native_plugin.py](../tests/test_native_plugin.py) 以不同主目录调用生产 Node Hook，对真实本地 Hub 执行角色、跨用户委派、取件、确认与答复。验证 0.2 同路由 |
-| 真实 CLI | [test_plugin_cli.py](../tests/test_plugin_cli.py) 在临时配置安装本机市场、加载插件、运行真实斜杠命令和 Skill，验证原会话恢复、另一会话拒绝、撤销。使用 Claude Code 2.1.330 和本地模拟模型响应，不需要云端模型密钥 |
+| 真实 CLI | [test_plugin_cli.py](../tests/test_plugin_cli.py) 从登录后的 Hub 下载市场包，在临时配置安装市场、加载插件、运行真实斜杠命令和 Skill，验证原会话恢复、另一会话拒绝、撤销。使用 Claude Code 2.1.330 和本地模拟模型响应，不需要云端模型密钥。另用 HTTPS Git 地址和本机已有 GitHub 授权验证远程安装 |
 | Hub 与硬件 | [test_personal_api.py](../tests/test_personal_api.py) 串联真实插件、Hub、Bridge HTTP 与只读凭据，覆盖待接单、待回复、撤销和断开。Windows 便携版另在隔离端口联调过三条合成待办 |
 | Docker | [compose_smoke.py](../scripts/compose_smoke.py) 使用独立项目验证 15 名成员、15 份插件与小屏配对、30 个角色、14 次委派、重启和还原。用 [upgrade_smoke.py](../scripts/upgrade_smoke.py) 从 0.1 和 0.2 镜像分别演练旧卷升级与回滚 |
 | UI | 使用合成账号在 Edge 检查桌面与 360/390 宽度页面、配对勾选、名片复制、进度、个人形象与设备模拟。截图见 [首页](assets/town.png)、[移动端](assets/mobile.png)、[小屏](assets/desk-lvgl.png) |
@@ -25,7 +25,7 @@ claude plugin validate .
 claude plugin validate ./plugins/desk
 ```
 
-可选测试需要以下环境。`TEAM_HUB_CLAUDE_BIN` 应为原生可执行文件绝对路径，Windows 使用实际的 `claude.exe`。`TEAM_HUB_DESK_REPO` 指向已应用硬件补丁的工作副本。未设置会跳过相关用例。当前完整套件为 **38 项通过**。
+可选测试需要以下环境。`TEAM_HUB_CLAUDE_BIN` 应为原生可执行文件绝对路径，Windows 使用实际的 `claude.exe`。`TEAM_HUB_DESK_REPO` 指向已应用硬件补丁的工作副本。未设置会跳过相关用例。当前完整套件为 **39 项**。
 
 ```sh
 export TEAM_HUB_CLAUDE_BIN="$(command -v claude)"

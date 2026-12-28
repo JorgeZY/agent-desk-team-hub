@@ -23,6 +23,7 @@ import {
   toast,
 } from './ui.js'
 import { access } from './access.js'
+import { agentPage, renderAgents, memberRoles } from './agents.js'
 import { examples, mailPage, renderMail, row } from './mail.js'
 import { fields, workshop } from './workshop.js'
 
@@ -31,8 +32,8 @@ let socket,
   backoff = 1000,
   generation = 0,
   refresh = 0
-const rooms = { town: '团队小镇', mail: '协作信箱', workshop: '角色工坊' }
-const roomIcons = { town: 'town', mail: 'mail', workshop: 'paint' }
+const rooms = { town: '团队小镇', agents: '找 Agent', mail: '协作信箱', workshop: '角色工坊' }
+const roomIcons = { town: 'town', agents: 'crew', mail: 'mail', workshop: 'paint' }
 const onlineCount = () => S.members.filter((p) => p.active && p.online).length
 function chrome() {
   const count = S.pendingCount
@@ -58,7 +59,7 @@ function home() {
    <div class="mast">
     <span class="eyebrow" id="population"></span>
     <h1>团队小镇</h1>
-    <div class="tools">${button('compose', '写协作信', 'pen', 'dark')}</div>
+    <div class="tools">${button('agents', '找 Agent', 'crew', 'dark')}${button('compose', '写协作信', 'pen', 'paper-action')}</div>
    </div><div id="pins"></div>
   </section>
   <div class="town-grid">
@@ -119,8 +120,18 @@ function residents() {
   const field = $('#member-search')
   if (!field) return
   const value = field.value.toLowerCase().trim()
+  const count = (p) => S.agents.filter((a) => a.owner === p.id).length
   const list = peers().filter((p) =>
-    [p.name, p.agent, p.role, ...p.skills].join(' ').toLowerCase().includes(value),
+    [
+      p.name,
+      p.agent,
+      p.role,
+      ...p.skills,
+      ...S.agents.filter((a) => a.owner === p.id).flatMap((a) => [a.name, a.project, a.mission, ...a.skills]),
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(value),
   )
   $('#residents').innerHTML =
     list
@@ -129,7 +140,7 @@ function residents() {
   <article class="resident">
    <button class="resident-main" data-action="profile" data-id="${p.id}">
     <span class="portrait ${p.avatar.length === 256 ? 'custom' : p.avatar}">${avatar(p.avatar, 60)}${dot(p)}</span>
-    <span class="intro"><strong>${e(p.name)}</strong><small>${e(p.agent)} · ${e(p.role)}</small></span>
+    <span class="intro"><strong>${e(p.name)}</strong><small>${e(p.role)} · ${count(p) ? count(p) + ' 个角色' : e(p.agent)}</small></span>
    </button>
    <button class="write" type="button" data-action="compose" data-id="${p.id}" title="给${e(p.name)}写信" aria-label="给${e(p.name)}写信">${icon('mail', 19)}</button>
    <div class="tags">${p.skills
@@ -163,7 +174,8 @@ actions.profile = (b) => {
     '居民名片',
     `<div class="screen sample-room">${studio(p.avatar, p.online ? 'work' : 'idle')}<div><span class="eyebrow">${dot(p)} ${busy(p)}</span><h3>${e(p.name)}</h3><p>${e(p.role)} · ${e(p.agent)}</p></div></div>
  <h3 class="separated">可以请教</h3><div class="tags profile-tags">${p.skills.length ? p.skills.map((s) => `<span>${e(s)}</span>`).join('') : '尚未填写专长'}</div>
- <p class="small">在线状态仅表示网页连接。对方离线时也能收信，回来后可自行接单。</p>
+ ${memberRoles(p.id)}
+ <p class="small">成员在线表示网页连接。指定角色的任务会交给对应的 Claude Code 会话。</p>
  <div class="form-actions">${button('compose', '写协作信', 'pen', 'primary', `data-id="${p.id}"`)}</div>`,
     'narrow',
   )
@@ -208,7 +220,7 @@ actions.desk = async () => {
 actions.home = () => (S.me ? S.go('town') : access(S.first))
 actions.town = () => S.go('town')
 actions.workshop = () => S.go('workshop')
-S.go = (tab) => {
+S.go = (tab, agent) => {
   if (!S.me) return
   if (S.tab === 'workshop' && tab === 'workshop' && $('#changes')?.textContent) {
     close()
@@ -224,7 +236,7 @@ S.go = (tab) => {
   close()
   S.tab = tab
   chrome()
-  ;({ town: home, mail: mailPage, workshop })[tab]()
+  ;({ town: home, agents: agentPage, mail: mailPage, workshop })[tab](agent)
   window.scrollTo(0, 0)
   draw(true)
 }
@@ -232,14 +244,16 @@ S.sync = async () => {
   if (!S.me) return
   const sequence = ++refresh,
     account = S.me.id
-  const [roster, box, me] = await Promise.all([
+  const [roster, box, me, agents] = await Promise.all([
     api('/members'),
     api('/letters?view=pending&limit=4'),
     api('/me'),
+    api('/agents'),
   ])
   if (!S.me || refresh !== sequence || account !== S.me.id) return
-  if (roster.self !== account || me.id !== account) return S.expired()
+  if (roster.self !== account || me.id !== account || agents.self !== account) return S.expired()
   S.members = roster.members
+  S.agents = agents.agents
   S.letters = box.items
   S.me = me
   S.pendingCount = box.total
@@ -247,6 +261,7 @@ S.sync = async () => {
   chrome()
   if (S.tab === 'town') renderHome()
   else if (S.tab === 'mail') renderMail()
+  else if (S.tab === 'agents') renderAgents()
   if ($('#device-preview')) {
     const frame = await api('/desk')
     if (sequence === refresh) updatePreview(frame)
@@ -294,6 +309,7 @@ S.expired = () => {
     me: null,
     desk: null,
     members: [],
+    agents: [],
     pins: [],
     letters: [],
     online: false,

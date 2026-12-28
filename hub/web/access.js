@@ -92,7 +92,7 @@ actions.settings = () => {
   const me = S.me
   const rows = [
     ['workshop', '角色工坊', '更换角色、技能和个人形象', 'paint'],
-    ['connect', '连接 Claude Code', '管理仅能读取和起草的个人令牌', 'plug'],
+    ['connect', '连接 Claude Code', '管理个人令牌与会话接入', 'plug'],
     ...(me.admin
       ? [
           ['invite', '邀请成员', '一次生成多份独立邀请', 'add'],
@@ -184,13 +184,14 @@ const setupCommands = () => `<ol class="setup-list">
  <li>在本机拉取 Team Hub 仓库，在项目根目录执行 <code>uv sync --locked --extra client</code></li>
  <li>执行下面的命令，在提示时粘贴个人令牌。<div class="code-row"><code id="config">uv run --locked --extra client python -m client configure ${e(location.origin)}</code>${iconBtn('copy', '复制配置命令', 'copy', 'data-field="config"')}</div></li>
  <li>添加到 Claude Code 的用户级 MCP 配置。用本机仓库的绝对路径替换占位符。<div class="code-row"><code id="mcpCmd">claude mcp add --transport stdio --scope user agent-desk -- uv --directory "项目绝对路径" run --locked --extra client python -m client serve</code>${iconBtn('copy', '复制 MCP 命令', 'copy', 'data-field="mcpCmd"')}</div></li>
+ <li>在 Hub 仓库根目录安装本地会话核验。命令会备份并合并用户设置。重新打开 Claude Code 后，在项目中运行 <code>create_agent</code>。<div class="code-row"><code id="hookCmd">uv run --locked --extra client python -m client install-hooks</code>${iconBtn('copy', '复制 Hook 命令', 'copy', 'data-field="hookCmd"')}</div></li>
  </ol>`
 actions.connect = async () => {
   const tokens = await api('/tokens')
   show(
     '连接 Claude Code',
     `
- <p>个人令牌允许 Claude Code 查找成员、读取你发起或已接单的信件、保存私人草稿。发送和发布只能由你在这里确认。</p>
+ <p>每台电脑使用独立令牌。Claude Code 可以登记项目角色、找人和起草信件。定向委派由绑定会话处理，发送、接单和发布仍需你在网页确认。</p>
  <form class="inline-form" data-form="token"><label>设备名称<input name="label" required maxlength="32" placeholder="例如，办公室电脑"></label>${submit('创建令牌', 'plug')}</form>
  <details><summary>配置本机 MCP</summary>${setupCommands()}</details>
  <h3 class="separated">个人令牌 <span class="total">${tokens.length}</span></h3>

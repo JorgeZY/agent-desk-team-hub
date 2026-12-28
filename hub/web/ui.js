@@ -6,6 +6,7 @@ export const $$ = (selector, root = document) => [...root.querySelectorAll(selec
 export const S = {
   me: null,
   members: [],
+  agents: [],
   letters: [],
   tab: 'town',
   filter: 'pending',

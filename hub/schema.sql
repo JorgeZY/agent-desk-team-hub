@@ -1,4 +1,4 @@
--- v1. One database per team. All timestamps are Unix seconds in UTC.
+-- v1 base. One database per team. All timestamps are Unix seconds in UTC.
 CREATE TABLE IF NOT EXISTS members (
   id TEXT PRIMARY KEY,
   handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -77,4 +77,36 @@ CREATE TABLE IF NOT EXISTS revisions (
   audience TEXT NOT NULL PRIMARY KEY,
   counter INTEGER NOT NULL
 );
-PRAGMA user_version=1;
+-- v1 -> v2 is additive. A missing route always denotes a classic member letter.
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY,
+  owner TEXT NOT NULL REFERENCES members(id),
+  binding TEXT NOT NULL,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  mission TEXT NOT NULL,
+  skills TEXT NOT NULL,
+  project TEXT NOT NULL,
+  avatar TEXT NOT NULL,
+  paused INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1,
+  created INTEGER NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0,
+  lease TEXT REFERENCES credentials(id) ON DELETE SET NULL,
+  UNIQUE(owner,name_key)
+);
+CREATE INDEX IF NOT EXISTS agent_binding ON agents(owner,binding);
+-- The immutable agent ID is the destination. Copy its public job description at
+-- draft time, so neither a rename nor a later edit changes what was requested.
+CREATE TABLE IF NOT EXISTS letter_routes (
+  letter TEXT PRIMARY KEY REFERENCES letters(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL REFERENCES agents(id),
+  agent_version INTEGER NOT NULL,
+  agent_name TEXT NOT NULL,
+  project TEXT NOT NULL,
+  mission TEXT NOT NULL,
+  picked_at INTEGER,
+  origin TEXT
+);
+CREATE INDEX IF NOT EXISTS agent_box ON letter_routes(agent_id);
+PRAGMA user_version=2;

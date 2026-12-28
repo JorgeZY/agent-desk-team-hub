@@ -13,7 +13,8 @@ def preview(db, user: Principal) -> dict:
     user.human()
     owner = db.execute("SELECT avatar,agent FROM members WHERE id=?", (user.id,)).fetchone()
     rows = db.execute(
-        """SELECT l.state,m.name,m.avatar,count(*) OVER () AS total FROM letters l
+        """SELECT l.state,m.name,m.avatar,r.agent_name,count(*) OVER () AS total FROM letters l
+           LEFT JOIN letter_routes r ON r.letter=l.id
            JOIN members m ON m.id=CASE WHEN l.sender=? THEN l.recipient ELSE l.sender END
            WHERE (l.sender=? AND l.state IN ('draft','replied'))
               OR (l.recipient=? AND l.state IN ('open','accepted'))
@@ -28,7 +29,13 @@ def preview(db, user: Principal) -> dict:
         "owner": {"agent": owner["agent"][:10], "avatar": owner["avatar"]},
         "pending": min(rows[0]["total"], 9999) if rows else 0,
         "slots": [
-            {"kind": KINDS[r["state"]], "peer": r["name"][:10], "avatar": r["avatar"]} for r in rows
+            {
+                "kind": KINDS[r["state"]],
+                "peer": r["name"][:10],
+                "avatar": r["avatar"],
+                **({"agent": r["agent_name"][:10]} if r["agent_name"] else {}),
+            }
+            for r in rows
         ],
     }
     payload = {"team": team}

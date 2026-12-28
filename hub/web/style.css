@@ -2179,6 +2179,232 @@ details summary {
     min-height: 27px;
   }
 }
+.btn.paper-action {
+  background: #fff0d4;
+  border-color: #6c423f69;
+  color: #462735;
+  box-shadow: 0 2px #68404442;
+}
+.btn.paper-action:hover {
+  background: #fff9e9;
+}
+.agent-banner {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 28px 0 18px;
+  min-height: 124px;
+  margin-bottom: 24px;
+  background: #272323;
+  box-shadow: 0 3px #594339;
+  border-radius: 15px;
+}
+.agent-banner h2 {
+  color: #ffd395;
+}
+.agent-banner p {
+  font-size: 14px;
+  margin-top: 5px;
+}
+.agent-banner .btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: #382924;
+  background: #ffe3b8;
+  border-color: #edbe88;
+}
+.agent-banner .btn:hover {
+  background: #fff3dc;
+}
+.relay-scene {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.relay-scene .room {
+  width: 119px;
+  height: auto;
+}
+.relay-scene .avatar {
+  margin-bottom: 11px;
+}
+#role-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+#role-cards .empty {
+  grid-column: 1/-1;
+}
+.agent-card {
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+}
+.agent-card:hover {
+  border-color: #c9b294;
+}
+.agent-head,
+.member-roles button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  text-align: left;
+  justify-content: flex-start;
+}
+.agent-head > svg {
+  margin-left: auto;
+  color: var(--dim);
+}
+.agent-head:hover strong,
+.member-roles button:hover {
+  color: var(--orange);
+}
+.agent-card > p {
+  margin: 15px 0 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: #4d4239;
+  font-size: 14px;
+  min-height: 3.4em;
+}
+.agent-card .tags {
+  margin: 13px 0 17px;
+}
+.agent-card .between {
+  margin-top: auto;
+  border-top: 1px dashed var(--line);
+  padding-top: 14px;
+}
+.agent-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.member-roles {
+  margin: 8px 0 12px;
+}
+.member-roles button {
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.member-roles span small {
+  display: block;
+  font-weight: 400;
+}
+.member-roles .agent-live {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.route-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #e9f1e8;
+  border: 1px solid #d1e0cf;
+  border-radius: 10px;
+  margin: 14px 0;
+  padding: 12px 15px;
+}
+.route-preview strong {
+  display: block;
+  color: var(--mint);
+}
+.route-preview p,
+.restore-agent p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.restore-agent .code-row {
+  margin-top: 8px;
+}
+#new-role pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1060px) {
+  #role-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .agent-card {
+    padding: 16px;
+  }
+  .relay-scene .avatar {
+    display: none;
+  }
+}
+@media (min-width: 781px) and (max-width: 975px) {
+  #header:has(.nav) .user span,
+  #header:has(.nav) .tools > .btn svg {
+    display: none;
+  }
+  .nav button {
+    padding-inline: 7px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .nav {
+    left: 52%;
+  }
+  .brand b {
+    font-size: 19px;
+  }
+}
+@media (max-width: 740px) {
+  .agent-banner {
+    gap: 14px;
+    padding: 10px 18px 10px 8px;
+    min-height: 108px;
+  }
+  .agent-banner .btn {
+    display: none;
+  }
+  .agent-banner .room {
+    width: 90px;
+  }
+  .agent-banner h2 {
+    font-size: 17px;
+  }
+  .agent-banner p {
+    font-size: 13px;
+    line-height: 1.55;
+  }
+}
+@media (max-width: 690px) {
+  .paper-action {
+    display: none;
+  }
+  #role-cards {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .agent-card > p {
+    min-height: 0;
+  }
+}
+@media (max-width: 490px) {
+  .nav button svg {
+    display: none;
+  }
+  .nav {
+    gap: 1px;
+  }
+  .nav button {
+    gap: 3px;
+  }
+  .nav .badge {
+    min-width: 16px;
+    padding: 0 3px;
+    height: 16px;
+    line-height: 16px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

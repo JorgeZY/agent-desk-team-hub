@@ -21,7 +21,13 @@ flowchart LR
     U --- S[("SQLite")]
 ```
 
-今天有两条独立路径。原有 Desk Bridge 管本机 Claude Code 与 USB 小屏。本仓库的 MCP 和网页管团队协作。**两条路径尚未接通**。安装 Hub 不会写入现有 hooks、占用串口、启动同事的 Claude Code，也不会更新设备固件。
+今天有两条独立路径。原有 Desk Bridge 管本机 Claude Code 与 USB 小屏。本仓库的 MCP 和网页管团队协作。**两条路径尚未接通**。仅部署 Hub 不会修改用户配置。成员显式运行 `client install-hooks` 才会追加本地的会话核验和提醒，保留 Bridge 已有处理器。没有占用串口、远程启动 Claude Code 或升级设备固件的功能。
+
+### 多个角色如何对应到一台设备
+
+一位成员可以同时在多个项目中运行 Claude Code。Bridge 管理本机活动会话及审批。Team Hub 只用[本地核验得到的会话标识](SESSION_ROUTING.md)定向投递，不能拿当前小屏的卡片序号、项目名、活跃时间或前台窗口来猜测收件人。相同会话可以有多张名片。接受团队任务、批准工具调用与发布答复分别由自己的权限流程管理。
+
+本地 `PreToolUse` 只匹配 `mcp__agent-desk__`，先落一次性调用凭据。`UserPromptSubmit` 只读本机提醒，`SessionEnd` 记录停止标记。三个处理器均不请求网络，不向 Claude 返回允许或拒绝工具的决定。MCP 自己负责心跳和取件。即使 Hub 不在线，既有审批与 USB 传输仍由原 Bridge 控制。已在临时配置里按两个顺序验证了 [Bridge 的配置合并逻辑](https://github.com/JorgeZY/agent-buddy-esp32/blob/3529cb9ee72509b8793c257e8b8b3cbbd3101fd2/bridge/desk_bridge.py#L951-L1010)与 Hub 处理器的安装、重复执行和移除。
 
 Hub 里的「我的工作台 → 小屏预览」直接调用 `GET /api/v1/desk`。Canvas 用真实待办绘制 480×272 画面。这一页便于在云端验证布局和数据边界，无法证明 LVGL 字库、触摸、串口、颜色、音效或内存情况。
 
@@ -61,7 +67,7 @@ Hub 里的「我的工作台 → 小屏预览」直接调用 `GET /api/v1/desk`�
     "pending": 4,
     "slots": [
       { "kind": "send", "peer": "小夏", "avatar": "chick" },
-      { "kind": "accept", "peer": "阿雅", "avatar": "mint" },
+      { "kind": "accept", "peer": "阿雅", "avatar": "mint", "agent": "演示顾问" },
       { "kind": "review", "peer": "小林", "avatar": "raccoon" }
     ]
   }
@@ -75,7 +81,9 @@ Hub 里的「我的工作台 → 小屏预览」直接调用 `GET /api/v1/desk`�
 | `reply` | 起草或核对答复 | 自己接单的 accepted |
 | `review` | 读回答复并完成 | 对方已回复的 replied |
 
-`pending` 最多计到 9999，`slots` 只取最近三项。同一秒按实际写入历史的顺序排列。姓名和 Agent 名在摘要中最多 10 个 Unicode 码点。紧凑 UTF-8 结果限 2048 字节。无标题、正文、来源、任务 ID、令牌、内部文件地址和任何决策字段。不要从这个摘要推导批准权或尝试将它作为完整 USB 帧发给旧固件。
+`pending` 最多计到 9999，`slots` 只取最近三项。同一秒按实际写入历史的顺序排列。姓名和 Agent 名在摘要中最多 10 个 Unicode 码点。定向信可多一个可选的 `slots[].agent`，值为委派时的角色名，`peer` 和 `avatar` 仍指向协作人。普通信件省略这个键。紧凑 UTF-8 结果限 2048 字节。无标题、正文、来源、项目别名、任务 ID、会话标识、令牌、内部文件地址和任何决策字段。不要从这个摘要推导批准权或尝试将它作为完整 USB 帧发给旧固件。
+
+![演示顾问会话接单后的小屏网页预览](assets/agent-desk-preview.png)
 
 ### 像素映射
 

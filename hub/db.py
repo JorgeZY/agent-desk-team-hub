@@ -8,8 +8,10 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 
-DB_VERSION = 1
+DB_VERSION = 2
+SUPPORTED_VERSIONS = (1, DB_VERSION)
 EVERYONE = "*"
+LEASE_SECONDS = 45
 
 
 def now() -> int:
@@ -49,6 +51,11 @@ def expire(db, at: int) -> None:
         db.execute("DELETE FROM replies WHERE letter=?", (row["id"],))
         event(db, row, None, "expire", at)
     db.execute("DELETE FROM credentials WHERE expires<=?", (at,))
+    if db.execute(
+        "UPDATE agents SET seen=0,lease=NULL WHERE seen>0 AND (lease IS NULL OR seen<=?)",
+        (at - LEASE_SECONDS,),
+    ).rowcount:
+        alert(db, EVERYONE)
     db.execute("DELETE FROM invites WHERE expires<=?", (at,))
 
 
@@ -77,11 +84,14 @@ class Store:
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         db = sqlite3.connect(self.path, timeout=5)
         try:
-            if db.execute("PRAGMA user_version").fetchone()[0] not in (0, DB_VERSION):
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, *SUPPORTED_VERSIONS):
                 raise RuntimeError("Unknown database version. Back up before upgrading.")
             db.execute("PRAGMA journal_mode=WAL")
             sql = Path(__file__).with_name("schema.sql").read_text(encoding="utf8")
-            db.executescript("BEGIN IMMEDIATE;\n" + sql + "\nCOMMIT;")
+            if version < DB_VERSION:
+                # New databases and the additive v1 migration share one atomic script.
+                db.executescript("BEGIN IMMEDIATE;\n" + sql + "\nCOMMIT;")
         finally:
             db.close()
         with self.connect(write=True) as db:

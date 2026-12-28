@@ -47,6 +47,11 @@ async def exchange(lab, a, b):
             "team_reply",
             "team_status",
             "team_list",
+            "create_agent",
+            "update_agent",
+            "my_agents",
+            "team_delegate",
+            "team_inbox",
         }
         found = await invoke(sender, "team_find", keyword="批量导出")
         assert b.me["id"] in {p["id"] for p in found["members"]}

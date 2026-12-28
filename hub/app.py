@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, desk, letters
+from . import accounts, agents, desk, letters
 from . import models as m
 from .db import Store, expire, now
 from .security import RateLimit, identify
@@ -35,7 +35,7 @@ def inbox(
     request: Request,
     offset: int = Query(0, ge=0, le=1000000),
     limit: int = Query(100, ge=1, le=100),
-    view: Literal["all", "pending", "received", "sent", "drafts"] = "all",
+    view: Literal["all", "pending", "received", "sent", "drafts", "assigned"] = "all",
     q: str = Query("", max_length=60),
 ):
     with request.app.state.store.connect() as db:
@@ -58,6 +58,31 @@ def write(request, operation, *args):
         return operation(db, user, *args)
 
 
+@router.get("/agents")
+def directory(request: Request, q: str = Query("", max_length=60), mine: bool = False):
+    with request.app.state.store.connect() as db:
+        return agents.directory(db, identify(request, db), q, mine)
+
+
+@router.post("/agents", status_code=201)
+def create_agent(request: Request, body: m.Agent):
+    return write(request, agents.create, body)
+
+
+@router.put("/agents/{agent_id}")
+def edit_agent(request: Request, agent_id: m.ID, body: m.EditAgent):
+    return write(request, agents.edit, agent_id, body)
+
+
+@router.post("/agents/pulse")
+def pulse(request: Request):
+    with request.app.state.store.connect(write=True) as db:
+        user = identify(request, db)
+        request.app.state.limiter.check("pulse", user.id, 240)
+        expire(db, now())
+        return agents.pulse(db, user)
+
+
 @router.post("/letters", status_code=201)
 def prepare(request: Request, body: m.NewLetter):
     return write(request, letters.create, body)
@@ -66,6 +91,11 @@ def prepare(request: Request, body: m.NewLetter):
 @router.put("/letters/{letter}")
 def revise(request: Request, letter: m.ID, body: m.EditLetter):
     return write(request, letters.edit, letter, body)
+
+
+@router.post("/letters/{letter}/read")
+def session_read(request: Request, letter: m.ID):
+    return write(request, letters.read_by_session, letter)
 
 
 @router.put("/letters/{letter}/reply")
@@ -102,7 +132,7 @@ async def lifespan(app):
 def create_app(folder=None, origin=None):
     app = FastAPI(
         title="Agent Desk Team Hub",
-        version="0.1.0",
+        version="0.2.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,

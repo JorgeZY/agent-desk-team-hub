@@ -11,7 +11,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .db import DB_VERSION, Store
+from .db import SUPPORTED_VERSIONS, Store
 from .security import hash_password
 
 
@@ -41,8 +41,9 @@ def restore(store, stream):
             shutil.copyfileobj(stream, target)
         with closing(sqlite3.connect(path)) as db:
             db.execute("PRAGMA trusted_schema=OFF")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
             if (
-                db.execute("PRAGMA user_version").fetchone()[0] != DB_VERSION
+                version not in SUPPORTED_VERSIONS
                 or db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
                 or db.execute("PRAGMA foreign_key_check").fetchone()
             ):
@@ -50,7 +51,7 @@ def restore(store, stream):
             tables = {
                 row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
             }
-            if (
+            if (version == 2 and not {"agents", "letter_routes"} <= tables) or (
                 not {
                     "members",
                     "invites",
@@ -65,6 +66,8 @@ def restore(store, stream):
                 raise SystemExit("Expected a Team Hub backup")
             # A backup must never resurrect a subsequently revoked login, token or invitation.
             with db:
+                if version == 2:
+                    db.execute("UPDATE agents SET lease=NULL,seen=0")
                 db.execute("DELETE FROM credentials")
                 db.execute("DELETE FROM invites")
             db.execute("PRAGMA wal_checkpoint(TRUNCATE)")

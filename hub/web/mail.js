@@ -25,6 +25,7 @@ import {
   submit,
   toast,
 } from './ui.js'
+import { findAgent, resumeLink } from './agents.js'
 
 export const examples = [
   {
@@ -89,7 +90,11 @@ const label = (l) =>
     ? '等对方接单'
     : l.state === 'accepted'
       ? mine(l)
-        ? '等对方答复'
+        ? l.agent_id
+          ? l.picked_at
+            ? '会话已取件'
+            : '同事已接单'
+          : '等对方答复'
         : '待回复'
       : l.state === 'replied' && mine(l)
         ? '收到答复'
@@ -103,8 +108,8 @@ const pageLength = 25
 export function row(l, compact = false) {
   const p = other(l)
   return `<button type="button" data-action="letter" data-id="${l.id}" class="mail-row ${compact ? 'compact' : ''}">
- ${avatar(p.avatar, compact ? 36 : 46)}
- <span class="mail-subject"><strong>${e(l.topic)}</strong><small>${mine(l) ? '给' : '来自'} ${e(p.name)} · ${age(l.updated)}</small></span>
+ ${avatar((mine(l) && findAgent(l.agent_id)?.avatar) || p.avatar, compact ? 36 : 46)}
+ <span class="mail-subject"><strong>${e(l.topic)}</strong><small>${mine(l) ? '给' : '来自'} ${e(p.name)}${l.agent_id ? ' · ' + e(l.agent_name) : ''} · ${age(l.updated)}</small></span>
  ${tag(l)}${compact ? '' : icon('right', 16)}</button>`
 }
 export function mailPage() {
@@ -112,7 +117,7 @@ export function mailPage() {
  <div class="mail-tools"><nav class="filters" aria-label="筛选信件">${Object.entries(boxes)
    .map(([k, v]) => button('filter', v, '', 'bare', `data-value="${k}"`))
    .join('')}</nav>
- <label class="search">${icon('search')}<input type="search" id="mail-search" aria-label="搜索信件" placeholder="搜索标题或成员"></label></div>
+ <label class="search">${icon('search')}<input type="search" id="mail-search" aria-label="搜索信件" placeholder="搜索标题、成员或角色"></label></div>
  <div id="letters" class="panel"></div><div id="more"></div>`
   offset = 0
   $('#mail-search').maxLength = 60
@@ -181,6 +186,7 @@ actions.mail = () => {
 
 function compose({
   recipient = '',
+  agent_id = '',
   topic = '',
   question = '',
   ttl = 24,
@@ -189,6 +195,9 @@ function compose({
   sample = -1,
 } = {}) {
   const people = peers()
+  const chosen = findAgent(agent_id)
+  if (agent_id && (!chosen || chosen.paused || chosen.owner !== recipient))
+    return toast('该角色已暂停或不可用，请重新选择')
   if (!people.length) {
     show(
       '小镇还在等新成员',
@@ -208,20 +217,50 @@ function compose({
     people.find((p) => p.id === recipient) ??
     (sample >= 0 ? people.find((p) => p.role === examples[sample].role) : null)
   show(
-    id ? '修改协作信' : '写一封协作信',
+    id ? '修改协作信' : chosen ? '委派给 ' + chosen.name : '写一封协作信',
     `
  <form data-form="compose" data-letter="${id}" data-version="${version}" data-key="${crypto.randomUUID()}">
  <div class="presets">${examples.map((x, i) => button('sample', x.label, '', 'mini', `data-index="${i}" aria-pressed="${i === sample}"`)).join('')}</div>
  <div class="fields recipient">
  <label>收件人<select required name="recipient"><option value="">请选择同事</option>${people.map((p) => `<option value="${p.id}" ${to?.id === p.id ? 'selected' : ''}>${person(p)} · ${e(p.agent)} #${p.id.slice(0, 5)}</option>`).join('')}</select></label>
  <label>有效期<select name="ttl">${[...new Set([1, 4, 24, 48, 72, 168, ttl])].map((t) => `<option value="${t}" ${t === ttl ? 'selected' : ''}>${t} 小时</option>`).join('')}</select></label></div>
+ <div id="destination"></div>
  <label>标题<input required maxlength="60" name="topic" value="${e(topic)}" placeholder="需要确认什么？"></label>
  <label>问题<textarea required maxlength="2000" name="question" rows="6" placeholder="只写对方需要知道的内容…">${e(question)}</textarea></label>
  ${hint('下一步只保存私人草稿。发出前可以核对收件人和全文。')}
  <div class="form-actions">${back()}${submit('保存并预览', 'eye')}</div></form>`,
   )
+  const f = $('[data-form=compose]')
+  const personField = f.elements.recipient
+  const fixed = !!chosen
+  if (fixed) personField.disabled = true
+  function refresh() {
+    const available = S.agents.filter((a) => a.owner === personField.value && !a.paused)
+    $('#destination').innerHTML = available.length
+      ? `<label>委派给<select name="agent_id" ${fixed ? 'disabled' : ''}>
+       <option value="">同事本人 · 普通协作信</option>${available.map((a) => `<option value="${a.agent_id}" data-version="${a.version}" ${a.agent_id === agent_id ? 'selected' : ''}>${e(a.name)} · ${e(a.project || a.skills[0])} · ${a.online ? '会话在线' : '离线可投'}</option>`).join('')}</select></label>
+       <div id="routing-preview"></div>`
+      : ''
+    const field = f.elements.agent_id
+    if (!field) return
+    field.onchange = () => {
+      const a = available.find((a) => a.agent_id === field.value)
+      $('#routing-preview').innerHTML = a
+        ? `<div class="route-preview">${avatar(a.avatar, 40)}<div><strong>${e(a.name)} · 绑定会话</strong><p>${e(a.mission)}</p></div></div>`
+        : ''
+      draw(true)
+    }
+    field.onchange()
+  }
+  personField.onchange = refresh
+  refresh()
 }
 actions.compose = (b) => compose({ recipient: b?.dataset?.id })
+actions.delegate = (b) => {
+  const a = findAgent(b.dataset.agent)
+  if (!a || a.owner === S.me.id) return toast('请重新选择可委派的 Agent')
+  compose({ recipient: a.owner, agent_id: a.agent_id })
+}
 actions.example = (b) => compose({ ...examples[Number(b.dataset.index)], sample: Number(b.dataset.index) })
 actions.sample = (b) => {
   const f = b.closest('form'),
@@ -230,14 +269,20 @@ actions.sample = (b) => {
     return
   f.elements.topic.value = x.topic
   f.elements.question.value = x.question
-  if (!f.elements.recipient.value)
+  if (!f.elements.recipient.value) {
     f.elements.recipient.value = peers().find((p) => p.role === x.role)?.id ?? ''
+    f.elements.recipient.onchange()
+  }
   $$('[data-action="sample"]', f).forEach((el) => el.setAttribute('aria-pressed', el === b))
 }
 forms.compose = async (data, f) => {
   const id = f.dataset.letter
+  const role = f.elements.agent_id?.selectedOptions[0]
   const body = {
     ...data,
+    recipient: f.elements.recipient.value,
+    agent_id: role?.value || null,
+    agent_version: role?.value ? Number(role.dataset.version) : null,
     ttl: Number(data.ttl),
     ...(id ? { version: Number(f.dataset.version) } : { client_id: f.dataset.key }),
   }
@@ -267,10 +312,14 @@ function view(l, preview = false) {
     note = ''
   if (l.state === 'draft') {
     next = button('editLetter', '修改', '', 'soft') + act('publish', '确认发送', 'primary', 'send')
-    note = '收件人接单后，可让自己的 Claude Code 读取这封信。'
+    note = l.agent_id
+      ? '接单后，仅指定角色绑定的会话可读取。'
+      : '收件人接单后，可让自己的 Claude Code 读取这封信。'
   } else if (!sender && l.state === 'open') {
     next = act('decline', '婉拒', 'soft') + act('accept', '接单并允许 Claude 读取', 'primary', 'check')
-    note = '接单只授权读取这封信。你可以手写回复，也可请本机 Claude Code 起草。'
+    note = l.agent_id
+      ? '接单后，可回到角色原会话调用 team_inbox。你也可以在这里手写回复。'
+      : '接单只授权读取这封信。你可以手写回复，也可请本机 Claude Code 起草。'
   } else if (!sender && l.state === 'accepted') {
     if (preview && draft) {
       body = section('即将分享的答复', draft.answer, draft.source, 'green')
@@ -288,7 +337,9 @@ function view(l, preview = false) {
     note =
       l.state === 'open'
         ? '等对方接单。超时后，信件会自动关闭。'
-        : '对方已经接单。答复发布后，你会在信箱中看到。'
+        : l.agent_id && !l.picked_at
+          ? '对方已接单，绑定会话还没有取件。同事也可以直接手写答复。'
+          : '对方已经接单。答复发布后，你会在信箱中看到。'
     next = button('close', '知道了', '', 'primary')
   } else if (l.answer) {
     body = section('已发布答复', l.answer, l.source, 'green')
@@ -310,7 +361,10 @@ function view(l, preview = false) {
   show(
     title,
     `<div class="reading" data-letter="${l.id}">
-  <div class="to-person">${avatar(p.avatar, 46)}<span><small>${sender ? '寄给' : '来自'} · ${e(p.agent)} #${p.id.slice(0, 5)}</small><strong>${person(p)}</strong></span>${tag(l)}</div>
+  <div class="to-person">${avatar(p.avatar, 46)}<span><small>${sender ? '寄给' : '来自'} · 成员 #${p.id.slice(0, 5)}</small><strong>${person(p)}</strong></span>${tag(l)}</div>
+  ${l.agent_id ? `<div class="route-preview">${avatar(findAgent(l.agent_id)?.avatar || 'mint', 40)}<div><small>指定 Agent · ${e(l.project || '项目会话')} · #${l.agent_id.slice(0, 6)}</small><strong>${e(l.agent_name)}</strong><p>${e(l.mission)}</p></div></div>` : ''}
+  ${l.agent_id && !sender && l.state === 'accepted' && !preview ? resumeLink(l.agent_id) : ''}
+  ${l.picked_at ? `<div class="deadline">${icon('check', 15)}绑定会话已取件 · ${date(l.picked_at)}</div>` : ''}
   ${section(l.topic, l.question)}
   ${active ? `<div class="deadline">${icon('clock', 15)}${l.state === 'draft' ? '寄出后有效 ' + l.ttl + ' 小时，草稿保留至 ' : '截止 '}${date(l.expires)}</div>` : ''}
   ${body}${note ? hint(note) : ''}${actionsRow}
@@ -355,7 +409,14 @@ function view(l, preview = false) {
     await S.sync()
   }
   actions.editLetter = () => compose(l)
-  actions.again = () => compose({ recipient: l.recipient, topic: l.topic, question: l.question, ttl: l.ttl })
+  actions.again = () =>
+    compose({
+      recipient: l.recipient,
+      agent_id: l.agent_id,
+      topic: l.topic,
+      question: l.question,
+      ttl: l.ttl,
+    })
   actions.reviseReply = () => view(l)
 }
 actions.letter = async (b) => view(await api('/letters/' + b.dataset.id))

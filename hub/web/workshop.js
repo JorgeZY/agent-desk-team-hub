@@ -32,21 +32,30 @@ export const fields = (p) => ({
   version: p.version,
 })
 
-export function workshop() {
-  const me = fields(S.me)
+export function workshop(agent) {
+  const me = agent ? { ...agent, paused: String(agent.paused) } : fields(S.me)
   main.innerHTML = `
  <section class="page-heading"><div><span class="eyebrow">PIXEL STUDIO</span><h1>角色工坊</h1></div><span class="small">形象与专长会显示在团队小镇</span></section>
  <form data-form="workshop" class="workshop">
  <section class="profile panel">
-  <h2>我的 Agent</h2>
+  <h2>${agent ? '编辑项目角色' : '我的小镇形象'}</h2>
   <div class="choices presets-grid">${roles.map((p, i) => `<button type="button" data-action="preset" data-i="${i}" aria-pressed="${me.avatar === p.avatar}">${avatar(p.avatar, 47)}<b>${p.agent}</b><small>${p.role}</small></button>`).join('')}</div>
+  ${
+    agent
+      ? `<p class="small">修改名片和形象会保留原会话绑定。已寄出的委派沿用原职责。</p>
+  <div class="fields"><label>角色名<input required maxlength="20" name="name" value="${e(me.name)}"></label>
+   <label>公开项目别名<input name="project" maxlength="32" value="${e(me.project)}"></label></div>
+   <label>工作范围<input required maxlength="240" name="mission" value="${e(me.mission)}"></label>
+   <label>接单状态<select name="paused"><option value="false">开放接单</option><option value="true" ${agent.paused ? 'selected' : ''}>暂停新委派，保留已有任务</option></select></label>`
+      : `
   <p class="small">点击角色只更换形象。${button('applyRole', '套用角色名与专长', '', 'link')}</p>
   <div class="fields"><label>我的显示名<input name="name" required maxlength="20" value="${e(me.name)}"></label>
    <label>Agent 名字<input name="agent" required maxlength="20" value="${e(me.agent)}"></label></div>
   <div class="fields"><label>岗位 / 角色<input name="role" required maxlength="20" value="${e(me.role)}"></label>
    <label>协作状态<select name="availability">${Object.entries(status)
      .map(([k, v]) => `<option value="${k}" ${me.availability === k ? 'selected' : ''}>${v}</option>`)
-     .join('')}</select></label></div>
+     .join('')}</select></label></div>`
+  }
   <label>擅长什么<input name="skills" value="${e(me.skills.join('，'))}" placeholder="例如，活动策划，用户调研" maxlength="142"><small>用逗号分隔，最多 8 项，每项不超过 16 字。</small></label>
   <div class="screen sample-room">${studio(me.avatar, 'work')}<div><span class="eyebrow">LIVE PREVIEW</span><h3 id="agentName"></h3><p id="ownerName"></p></div></div>
  </section>
@@ -96,8 +105,10 @@ export function workshop() {
     undo = [],
     redo = []
   function preview() {
-    $('#agentName').textContent = form.elements.agent.value || '未命名'
-    $('#ownerName').textContent = [form.elements.name.value, form.elements.role.value]
+    $('#agentName').textContent = (agent ? form.elements.name : form.elements.agent).value || '未命名'
+    $('#ownerName').textContent = (
+      agent ? [S.me.name, form.elements.project.value] : [form.elements.name.value, form.elements.role.value]
+    )
       .filter(Boolean)
       .join(' · ')
     $('#changes').textContent =
@@ -134,7 +145,7 @@ export function workshop() {
       $('[data-action=' + k + ']').setAttribute('aria-pressed', v)
     $('[data-action=undo]').disabled = !undo.length
     $('[data-action=redo]').disabled = !redo.length
-    $('[data-action=applyRole]').disabled = !presets.includes(selected)
+    if (!agent) $('[data-action=applyRole]').disabled = !presets.includes(selected)
     $('#drawing-status').textContent = presets.includes(selected)
       ? '默认形象 · 落笔后转为自绘'
       : data === empty
@@ -248,7 +259,7 @@ export function workshop() {
       form.elements[k].value = k === 'skills' ? role.skills.join('，') : role[k]
     preview()
   }
-  actions.resetProfile = () => workshop()
+  actions.resetProfile = () => workshop(agent)
   actions.exportPixels = () => {
     if (data === empty) return toast('先画一个像素吧')
     const a = document.createElement('a')
@@ -294,11 +305,17 @@ export function workshop() {
     ]
     if (skills.length > 8 || skills.some((s) => [...s].length > 16))
       throw Error('最多 8 项专长，每项不超过 16 字')
-    S.me = await api('/me', 'PUT', { ...values, skills, version: me.version, avatar: selected })
+    const body = { ...values, skills, version: me.version, avatar: selected }
+    if (agent) {
+      if (!skills.length) throw Error('至少填写一项专长')
+      if (/[\\/:]/.test(values.project)) throw Error('项目请填写公开别名')
+      await api('/agents/' + agent.agent_id, 'PUT', { ...body, paused: values.paused === 'true' })
+    } else S.me = await api('/me', 'PUT', body)
     $('#changes').textContent = ''
     await S.sync()
-    S.go('town')
-    toast('角色已保存，同事可以看到新形象了')
+    S.go(agent ? 'agents' : 'town')
+    if (agent) $('[data-action=agentFilter][data-value=mine]')?.click()
+    toast(agent ? '已保存项目角色，绑定会话保持不变' : '角色已保存，同事可以看到新形象了')
   }
   paint()
 }

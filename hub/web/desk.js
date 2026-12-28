@@ -54,12 +54,13 @@ export function renderDesk(canvas, frame, t) {
       const x = Math.round(240 + (i - (slots.length - 1) / 2) * 156)
       if (slots.length === 1) {
         paint(slot.avatar, 36, 64, 168, 157, mode)
-        text(label, 232, 114, 20, color)
-        text(slot.peer, 232, 153, 24, '#fff4eb', 210)
+        text(label, 232, slot.agent ? 97 : 114, 20, color)
+        text(slot.agent || slot.peer, 232, slot.agent ? 134 : 153, 24, '#fff4eb', 210)
+        if (slot.agent) text('协作人 · ' + slot.peer, 232, 173, 16, '#d8c5bc', 210)
       } else {
         paint(slot.avatar, x - size / 2, 54, size, 120, mode)
-        text(slot.peer, x, 193, 17, '#fff4eb', 136, 'center')
-        text(label, x, 218, 15, color, 130, 'center')
+        text(slot.agent || slot.peer, x, 193, 17, '#fff4eb', 136, 'center')
+        text(slot.agent ? label + ' · ' + slot.peer : label, x, 218, 15, color, 136, 'center')
       }
     })
   }

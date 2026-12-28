@@ -1,11 +1,12 @@
 """Browser sessions, restricted personal tokens and local resource limits."""
 
 import json
+import re
 import secrets
 import threading
 import time
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -63,6 +64,12 @@ class Principal:
     admin: bool
     kind: str
     credential: str
+    route: str | None = None
+
+    def bound(self) -> str:
+        if self.kind != "agent" or not self.route:
+            raise HTTPException(403, "请在已接入的 Claude Code 项目会话中操作")
+        return self.route
 
     def human(self):
         if self.kind != "browser":
@@ -92,7 +99,13 @@ def identify(request: Request, db) -> Principal:
     if auth is not None:
         if not auth.startswith("Bearer "):
             raise HTTPException(401, "令牌格式错误")
-        return authenticate(db, auth[7:], "agent")
+        user = authenticate(db, auth[7:], "agent")
+        proof = request.headers.get("x-desk-session")
+        if proof is None:
+            return user
+        if not re.fullmatch("[0-9a-f]{64}", proof):
+            raise HTTPException(403, "无效的会话标识")
+        return replace(user, route=digest(proof))
     return authenticate(db, request.cookies.get(COOKIE), "browser")
 
 

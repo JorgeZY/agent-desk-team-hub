@@ -87,6 +87,36 @@ class Token(Model):
     label: Annotated[str, label(32)]
 
 
+class Agent(Model):
+    name: Annotated[str, label(20)]
+    mission: Annotated[str, label(240)]
+    skills: list[Skill] = Field(min_length=1, max_length=8)
+    project: Annotated[str, StringConstraints(strip_whitespace=True, max_length=32)] = ""
+    avatar: Avatar | None = None
+
+    @field_validator("avatar")
+    @classmethod
+    def visible(cls, value):
+        return Profile.visible(value) if value is not None else None
+
+    @field_validator("skills")
+    @classmethod
+    def unique(cls, values):
+        return Profile.unique(values)
+
+    @field_validator("project")
+    @classmethod
+    def public_label(cls, value):
+        if re.search(r"[/\\:\r\n\t]", value):
+            raise ValueError("use a short public project label")
+        return value
+
+
+class EditAgent(Agent):
+    version: Version
+    paused: bool
+
+
 class Invite(Model):
     count: int = Field(ge=1, le=20, default=1)
 
@@ -96,8 +126,16 @@ class Question(Model):
     question: Annotated[
         str, StringConstraints(min_length=1, max_length=2000, strip_whitespace=True)
     ]
-    recipient: ID
+    recipient: ID | None = None
+    agent_id: ID | None = None
+    agent_version: Version | None = None
     ttl: int = Field(ge=1, le=168, default=24)
+
+    @model_validator(mode="after")
+    def addressed(self) -> Self:
+        if not self.agent_id and (not self.recipient or self.agent_version is not None):
+            raise ValueError("missing recipient or invalid agent version")
+        return self
 
 
 class NewLetter(Question):

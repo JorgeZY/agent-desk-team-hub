@@ -4,6 +4,7 @@ import json
 
 from fastapi import HTTPException
 
+from . import agents
 from . import models as m
 from .db import alert, digest, event, now, uid
 from .security import Principal
@@ -28,15 +29,25 @@ def conflict():
     return HTTPException(409, "内容或状态已改变，请重新打开核对")
 
 
+COLUMNS = "l.*,r.agent_id,r.agent_name,r.agent_version,r.project,r.mission,r.picked_at"
+BASE = """FROM letters l LEFT JOIN letter_routes r ON r.letter=l.id
+          LEFT JOIN agents a ON a.id=r.agent_id"""
+# Use the same predicate for direct reads, idempotent retries, replies, counts and search.
+VISIBLE = """((l.sender=:me AND (:browser OR r.origin IS NULL OR r.origin=:route))
+    OR (l.recipient=:me AND l.sent IS NOT NULL AND (:browser OR
+        ((l.state IN ('replied','done') OR (l.state='accepted' AND l.expires>:at))
+         AND (r.letter IS NULL OR (a.owner=:me AND a.binding=:route))))))"""
+
+
+def audience(user):
+    return {"me": user.id, "browser": user.kind == "browser", "route": user.route, "at": now()}
+
+
 def lookup(db, user: Principal, letter: str):
-    row = db.execute("SELECT * FROM letters WHERE id=?", (letter,)).fetchone()
+    row = db.execute(
+        f"SELECT {COLUMNS} {BASE} WHERE l.id=:id AND {VISIBLE}", {**audience(user), "id": letter}
+    ).fetchone()
     if not row:
-        raise missing()
-    if user.id == row["sender"]:
-        return row
-    if user.id != row["recipient"] or not row["sent"]:
-        raise missing()
-    if user.kind == "agent" and row["state"] not in ("accepted", "replied", "done"):
         raise missing()
     return row
 
@@ -48,6 +59,11 @@ def summary(row):
             "id",
             "sender",
             "recipient",
+            "agent_id",
+            "agent_name",
+            "agent_version",
+            "picked_at",
+            "project",
             "topic",
             "state",
             "version",
@@ -70,25 +86,30 @@ def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
         "received": "recipient=:me",
         "sent": "sender=:me AND sent IS NOT NULL",
         "drafts": "sender=:me AND state='draft'",
+        "assigned": """r.letter IS NOT NULL AND (
+           (recipient=:me AND state='accepted' AND expires>:at AND
+            NOT EXISTS(SELECT 1 FROM replies d WHERE d.letter=l.id))
+           OR (sender=:me AND state='replied' AND r.origin=:route))""",
     }
-    where = f"""FROM letters l JOIN members m ON
+    if view == "assigned":
+        user.bound()
+    where = f"""{BASE} JOIN members m ON
              m.id=CASE WHEN l.sender=:me THEN l.recipient ELSE l.sender END
-             WHERE (sender=:me OR (recipient=:me AND sent IS NOT NULL
-                    AND (:browser OR state IN ('accepted','replied','done'))))
+             WHERE {VISIBLE}
              AND ({filters[view]})
              AND (:q='' OR instr(lower(l.topic),lower(:q))>0
+                   OR instr(lower(r.agent_name),lower(:q))>0 OR instr(lower(r.project),lower(:q))>0
                    OR instr(lower(m.name),lower(:q))>0 OR instr(lower(m.agent),lower(:q))>0)"""
     params = {
-        "me": user.id,
-        "browser": user.kind == "browser",
+        **audience(user),
         "q": q.strip(),
         "limit": limit,
         "offset": offset,
     }
     total = db.execute("SELECT count(*) " + where, params).fetchone()[0]
     rows = db.execute(
-        f"""SELECT l.* {where}
-            ORDER BY state IN ('draft','open','accepted','replied') DESC, updated DESC,
+        f"""SELECT {COLUMNS} {where}
+            ORDER BY state IN ('draft','open','accepted','replied') DESC, l.updated DESC,
                      (SELECT h.rowid FROM history h WHERE h.letter=l.id AND h.version=l.version) DESC
             LIMIT :limit OFFSET :offset""",
         params,
@@ -97,8 +118,11 @@ def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
 
 
 def detail(db, user: Principal, row):
+    if "agent_id" not in row.keys():  # noqa: SIM118 - sqlite3.Row iterates values
+        row = lookup(db, user, row["id"])
     data = {
         **summary(row),
+        "mission": row["mission"],
         "question": row["question"],
         "answer": row["answer"],
         "source": row["source"],
@@ -125,6 +149,23 @@ def detail(db, user: Principal, row):
     return data
 
 
+def read_by_session(db, user, letter):
+    """Issue a receipt only when a matching recipient requests the full accepted task."""
+    user.bound()
+    row = lookup(db, user, letter)
+    if (
+        row["recipient"] == user.id
+        and row["agent_id"]
+        and row["state"] == "accepted"
+        and not row["picked_at"]
+    ):
+        db.execute("UPDATE letter_routes SET picked_at=? WHERE letter=?", (now(), letter))
+        # Delivery metadata never changes a draft or invalidates an approval preview.
+        alert(db, row["sender"], row["recipient"])
+        row = lookup(db, user, letter)
+    return detail(db, user, row)
+
+
 def check_recipient(db, user, recipient):
     if recipient == user.id:
         raise HTTPException(422, "请选择其他同事")
@@ -133,16 +174,47 @@ def check_recipient(db, user, recipient):
         raise HTTPException(422, "成员不可用，请重新选择")
 
 
+def address(db, user, body):
+    agent = agents.target(db, body.agent_id, body.recipient, body.agent_version)
+    recipient = agent["owner"] if agent else body.recipient
+    check_recipient(db, user, recipient)
+    return recipient, agent
+
+
+def remember_target(db, user, letter, agent):
+    if not agent:
+        return
+    origin = user.bound() if user.kind == "agent" else None
+    db.execute(
+        """INSERT INTO letter_routes
+           (letter,agent_id,agent_version,agent_name,project,mission,origin)
+           VALUES(?,?,?,?,?,?,?) ON CONFLICT(letter) DO UPDATE SET
+           agent_version=excluded.agent_version,agent_name=excluded.agent_name,
+           project=excluded.project,mission=excluded.mission""",
+        (
+            letter,
+            agent["id"],
+            agent["version"],
+            agent["name"],
+            agent["project"],
+            agent["mission"],
+            origin,
+        ),
+    )
+
+
 def create(db, user: Principal, body: m.NewLetter):
-    fingerprint = digest(json.dumps(body.model_dump(), sort_keys=True))
+    # Omitting the two optional target fields keeps v1 idempotency keys valid.
+    fingerprint = digest(json.dumps(body.model_dump(exclude_none=True), sort_keys=True))
     existing = db.execute(
         "SELECT * FROM letters WHERE sender=? AND client_id=?", (user.id, body.client_id)
     ).fetchone()
     if existing:
+        existing = lookup(db, user, existing["id"])
         if existing["original_digest"] != fingerprint:
             raise conflict()
         return detail(db, user, existing)
-    check_recipient(db, user, body.recipient)
+    recipient, agent = address(db, user, body)
     at = now()
     row = db.execute(
         """INSERT INTO letters
@@ -151,7 +223,7 @@ def create(db, user: Principal, body: m.NewLetter):
         (
             uid(),
             user.id,
-            body.recipient,
+            recipient,
             body.client_id,
             fingerprint,
             body.topic,
@@ -162,6 +234,7 @@ def create(db, user: Principal, body: m.NewLetter):
             at + body.ttl * 3600,
         ),
     ).fetchone()
+    remember_target(db, user, row["id"], agent)
     event(db, row, user.id, "prepare", at)
     return detail(db, user, row)
 
@@ -171,13 +244,16 @@ def edit(db, user, letter, body: m.EditLetter):
     row = lookup(db, user, letter)
     if row["sender"] != user.id or row["state"] != "draft" or row["version"] != body.version:
         raise conflict()
-    check_recipient(db, user, body.recipient)
+    if row["agent_id"] and row["agent_id"] != body.agent_id:
+        raise HTTPException(409, "定向草稿不能换人，请新建一封信")
+    recipient, agent = address(db, user, body)
     at = now()
     row = db.execute(
         """UPDATE letters SET topic=?,question=?,recipient=?,version=version+1,updated=?,ttl=?,expires=?
            WHERE id=? RETURNING *""",
-        (body.topic, body.question, body.recipient, at, body.ttl, at + body.ttl * 3600, letter),
+        (body.topic, body.question, recipient, at, body.ttl, at + body.ttl * 3600, letter),
     ).fetchone()
+    remember_target(db, user, letter, agent)
     event(db, row, user.id, "edit", at)
     return detail(db, user, row)
 
@@ -217,8 +293,11 @@ def transition(db, user: Principal, letter, body: m.Action):
     answer, source = row["answer"], row["source"]
     if body.action == "publish":
         check_recipient(db, user, row["recipient"])
+        agents.target(db, row["agent_id"], row["recipient"], row["agent_version"])
         sent, expires = at, at + row["ttl"] * 3600
     elif body.action == "accept":
+        # Existing work stays attached to the original session and printed mission.
+        agents.target(db, row["agent_id"], row["recipient"])
         accepted = at
     elif body.action == "release":
         draft = db.execute(

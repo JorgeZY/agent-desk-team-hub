@@ -18,7 +18,14 @@ const print = (event, result) => {
     reply.systemMessage =
       'Agent Desk · 仅本机预览\n' +
       (result.description.op === 'avatar'
-        ? '个人头像 · ' + result.description.name + '（近似配色）\n' + result.description.preview
+        ? '个人头像 · ' +
+          result.description.name +
+          ' · Hub ' +
+          result.description.size +
+          '×' +
+          result.description.size +
+          '（以下为小屏近似配色）\n' +
+          result.description.preview
         : JSON.stringify(result.description, null, 2)) +
       '\n核对全部内容后，亲自输入 ' +
       result.confirm +

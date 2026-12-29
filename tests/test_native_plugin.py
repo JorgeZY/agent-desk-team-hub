@@ -244,6 +244,36 @@ def test_expired_preview_and_untrusted_event(tmp_path, lab, people):
     assert desk.hook({"hook_event_name": "UserPromptSubmit", "prompt": "private"}) is None
 
 
+def test_detailed_avatars_stay_local_until_approved(tmp_path, lab, people):
+    _, member, peer = people
+    plugin = Desk(tmp_path, "detailed")
+    plugin.pair(lab, member)
+    design = {"hair": "waves", "color": "violet", "glasses": "round", "item": "star"}
+    for invalid in ({"hair": "unknown"}, {}, {**design, "prompt": "secret"}):
+        assert "error" in plugin.run("avatar", design=invalid)
+    assert "error" in plugin.run("avatar", pixels=["0z" * 32] * 64)
+    pre = plugin.run("avatar", design=design, prompt="never publish these notes")
+    assert "never publish" not in str(pre)
+    assert pre["description"]["size"] == 64
+    assert len(pre["description"]["preview"].splitlines()) == 16
+    assert member.get("me").json()["avatar"] == member.me["avatar"]
+    assert plugin.confirm(pre)["committed"] == "avatar"
+    key = member.get("me").json()["avatar"]
+    assert key == "look1-270000130"
+    assert "error" in plugin.confirm(pre)
+    role = plugin.confirm(plugin.run("create", **{**CARD, "avatar": {"design": design}}))["role"]
+    assert role["avatar"] == key
+    data = {"pixels": ["0G" * 32] * 64, "palette": ["abc345"] * 42}
+    preview = plugin.run("avatar", **data)
+    assert preview["description"]["pixels"] == data["pixels"]
+    assert member.get("me").json()["avatar"] == key
+    assert plugin.confirm(preview)["committed"] == "avatar"
+    saved = member.get("me").json()["avatar"]
+    assert saved == "".join(data["pixels"]) + "~" + "".join(data["palette"])
+    assert peer.get("me").json()["avatar"] == peer.me["avatar"]
+    assert member.get("agents").json()["agents"][0]["avatar"] == key
+
+
 def test_local_avatar_and_independent_companions(tmp_path, lab, people):
     _, a, b = people
     plugin = Desk(tmp_path, "artist")

@@ -1,6 +1,6 @@
 [project]
 name = "agent-desk-team-hub"
-version = "0.9.0"
+version = "0.10.0"
 description = "A self-hosted pixel town for human-approved Claude Code collaboration"
 requires-python = ">=3.12,<3.15"
 dependencies = [

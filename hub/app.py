@@ -1,6 +1,7 @@
 """Agent Desk Team Hub. WebSockets signal changes to mail and the town directory."""
 
 import asyncio
+import json
 import logging
 import os
 import sqlite3
@@ -10,12 +11,13 @@ from typing import Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import accounts, agents, desk, letters, plugin
 from . import models as m
+from .avatar import LIB, LOOKS
 from .db import Store, expire, now
 from .security import RateLimit, authenticate, identify
 from .transport import Guard, changes, clean_origin
@@ -157,7 +159,7 @@ async def lifespan(app):
 def create_app(folder=None, origin=None):
     app = FastAPI(
         title="TeamHub",
-        version="0.9.0",
+        version="0.10.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -191,10 +193,16 @@ def create_app(folder=None, origin=None):
 
     @app.get("/assets/companions.js", include_in_schema=False)
     def companion_catalogue():
-        # Only the public pixel catalogue is shared between the browser and the plugin.
-        return FileResponse(
-            WEB.parents[1] / "plugins/desk/lib/companions.mjs", media_type="text/javascript"
-        )
+        return FileResponse(LIB / "companions.mjs", media_type="text/javascript")
+
+    @app.get("/assets/avatar.mjs", include_in_schema=False)
+    def avatar_codec():
+        return FileResponse(LIB / "avatar.mjs", media_type="text/javascript")
+
+    @app.get("/assets/looks.mjs", include_in_schema=False)
+    def avatar_catalogue():
+        # Only this public JSON is shared. Node's filesystem loader stays private.
+        return Response("export default " + json.dumps(LOOKS), media_type="text/javascript")
 
     app.mount("/assets", StaticFiles(directory=WEB), name="assets")
     return app

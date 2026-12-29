@@ -2,6 +2,7 @@
 
 import json
 
+from .avatar import pocket
 from .db import digest
 from .security import Principal
 
@@ -18,11 +19,11 @@ KINDS = {"draft": "send", "open": "accept", "accepted": "reply", "replied": "rev
 def pictures(row, portraits, incoming, limit=20):
     """Keep the target Agent and the other side's visitor strictly separate."""
     if not portraits or not row["agent_name"]:
-        return {"avatar": row["avatar"]}
+        return {"avatar": pocket(row["avatar"])}
     visitor = row["sender_avatar"] if incoming else None
     images = {
-        "avatar": row["target_avatar"] or row["avatar"],
-        "peer_avatar": visitor or row["member_avatar"],
+        "avatar": pocket(row["target_avatar"] or row["avatar"]),
+        "peer_avatar": pocket(visitor or row["member_avatar"]),
     }
     if incoming and row["from_agent"]:
         images["peer_agent"] = row["from_agent"][:limit]
@@ -97,7 +98,10 @@ def preview(db, user: Principal, *, feed=False, details=False, portraits=False) 
     # Build from an allowlist. Never forward letter records or a local bridge snapshot.
     team = {
         "v": 1,
-        "owner": {"agent": (owner["agent"] or owner["name"])[:10], "avatar": owner["avatar"]},
+        "owner": {
+            "agent": (owner["agent"] or owner["name"])[:10],
+            "avatar": pocket(owner["avatar"]),
+        },
         "pending": min(rows[0]["total"], 9999) if rows else 0,
         "slots": [
             {

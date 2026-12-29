@@ -2274,16 +2274,129 @@ details summary {
   gap: 20px;
   min-width: 0;
 }
-.identity fieldset {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
+.gallery-heading,
+.generator-kind,
+.portrait-files {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-.self-card .presets-grid {
+.generator-kind select {
+  width: auto;
+  font-size: 13px;
+  min-height: 36px;
+  padding: 6px 8px;
+}
+.gallery-heading .link {
+  font-size: 13px;
+  min-height: 38px;
+}
+.look-switch {
+  display: flex;
+  gap: 3px;
+  border-radius: 9px;
+  background: var(--soft);
+  padding: 3px;
+}
+.look-switch button {
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 14px;
+  color: var(--dim);
+}
+.look-switch button[aria-pressed='true'] {
+  background: var(--panel);
+  box-shadow: 0 1px 3px #64492e24;
+  color: var(--ink);
+}
+.look-options {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 10px;
+}
+.look-options label {
+  min-width: 0;
+  font-size: 13px;
+}
+.look-options select {
+  padding-inline: 7px;
+}
+.look-options select:disabled {
+  opacity: 0.55;
+}
+.portrait-files {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.portrait-files .btn {
+  flex: 1 1 auto;
+  font-size: 14px;
+  padding-inline: 9px;
+}
+#tailor {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+}
+#tailor summary {
+  font-size: 14px;
+}
+.zoom-avatar {
+  position: absolute;
+  inset: 0;
+  cursor: zoom-in;
+}
+.zoom-avatar:not(:disabled):active {
+  transform: none;
+}
+.zoom-avatar:focus-visible {
+  outline-offset: -3px;
+}
+#portrait-size,
+.portrait-view [data-action='restoreAvatar'] {
+  position: absolute;
+  top: 12px;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding: 6px 9px;
+  border-radius: 6px;
+  color: #fff2d5;
+  background: #382337db;
+}
+#portrait-size {
+  left: 12px;
+  font: 12px/1.25 var(--mono);
+}
+.portrait-view [data-action='restoreAvatar'] {
+  right: 12px;
+  font-size: 12px;
+}
+.portrait-view [data-action='restoreAvatar'][hidden] {
+  display: none;
+}
+.portrait-zoom {
+  display: grid;
+  place-items: center;
+  padding: 18px 0;
+  background: repeating-conic-gradient(#ece4d7 0 25%, #f9f5ed 0 50%) 50% / 28px 28px;
+  border-radius: 12px;
+}
+.portrait-zoom canvas {
+  max-width: 100%;
+  height: auto !important;
+}
+.portrait-zoom + .tools {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.self-card .presets-grid:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin-top: 7px;
+  margin-top: 12px;
   gap: 7px;
 }
 .presets-grid button {
@@ -2375,9 +2488,9 @@ details summary {
 }
 #my-sprite {
   position: absolute;
-  inset: auto 0 24%;
+  inset: auto 0 22%;
   display: flex;
-  height: 59%;
+  height: min(128px, 68%);
   justify-content: center;
 }
 #my-sprite canvas {
@@ -2422,8 +2535,13 @@ details summary {
   margin-top: 4px;
   color: #d6c6d4;
 }
-.pocket-sample .btn {
+.pocket-sample .exports {
   margin-left: auto;
+  flex: none;
+  display: grid;
+  gap: 6px;
+}
+.pocket-sample .btn {
   color: #fff6dc;
   background: #534354;
   border-color: #826276;
@@ -2466,10 +2584,6 @@ details summary {
 }
 .create-portrait .code-row {
   margin: 0;
-}
-.import-avatar {
-  border-top: 1px solid var(--line);
-  padding-top: 18px;
 }
 .import-avatar > * + * {
   margin-top: 12px !important;
@@ -2539,6 +2653,19 @@ details summary {
 .timeline span {
   color: var(--dim);
 }
+@media (min-width: 851px) and (max-width: 980px) {
+  .identity .pocket-sample {
+    padding: 10px;
+    gap: 8px;
+  }
+  .identity .pocket-sample canvas {
+    width: 56px;
+    height: 56px;
+  }
+  .identity .pocket-sample span {
+    font-size: 12px;
+  }
+}
 @media (max-width: 850px) {
   .identity {
     grid-template-columns: minmax(0, 1fr);
@@ -2595,7 +2722,7 @@ details summary {
     gap: 12px;
   }
   .identity .portrait-view {
-    height: clamp(142px, 39vw, 190px);
+    height: clamp(168px, 45vw, 210px);
   }
   .portrait-view strong {
     font-size: 12px;
@@ -2605,6 +2732,30 @@ details summary {
     padding: 6px 2px 5px;
     gap: 4px;
     font-size: 11px;
+  }
+  .identity .look-switch button {
+    font-size: 13px;
+    padding: 7px 9px;
+  }
+  .identity #portrait-size {
+    top: 8px;
+    left: 8px;
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+  .identity .portrait-view [data-action='restoreAvatar'] {
+    top: 8px;
+    right: 8px;
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .identity .look-options select {
+    padding-inline: 4px;
+    font-size: 14px;
+  }
+  .identity .portrait-files .btn {
+    padding-inline: 8px;
+    font-size: 13px;
   }
   .identity .pocket-sample {
     gap: 10px;
@@ -2727,5 +2878,28 @@ details summary {
   }
   .save-person .btn {
     padding-inline: 10px;
+  }
+}
+@media (max-width: 520px) {
+  .self-card #new-looks:not([hidden]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .identity #new-looks button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .identity .look-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .identity #portrait-size svg {
+    display: none;
+  }
+  .generator-kind h2 {
+    font-size: 17px;
+  }
+  .generator-kind select {
+    padding-inline: 4px;
   }
 }

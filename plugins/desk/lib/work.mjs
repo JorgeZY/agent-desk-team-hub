@@ -1,6 +1,7 @@
 import { check, DeskError, nonce, notesFor, preview, remember } from './local.mjs'
 import { personal } from './link.mjs'
 import { portrait, randomPortrait } from './portrait.mjs'
+import { validAvatar } from './avatar.mjs'
 
 const keys = /^[0-9a-f]{32}$/
 const clean = (value) =>
@@ -42,14 +43,9 @@ function role(data) {
   check(Array.isArray(skill) && skill.length && skill.length <= 8, '请提供 1 至 8 项专长。')
   const project = string(data.project, 32, true)
   check(!/[\/\\:]/.test(project), '只使用简短公开别名，不要填写项目路径。')
-  const avatar = data.avatar ?? null
-  check(
-    avatar === null ||
-      (typeof avatar === 'string' &&
-        /^(fox|raccoon|chick|snow|panda|mint|[0-9a-f]{256})$/.test(avatar) &&
-        !/^[0]+$/.test(avatar)),
-    '可留空随机生成，或提供符合规范的 16×16 像素编码。',
-  )
+  let avatar = data.avatar ?? null
+  if (avatar && typeof avatar === 'object') avatar = portrait(avatar).key
+  check(avatar === null || validAvatar(avatar), '可留空随机生成，或提供符合头像规范的人物造型或像素图。')
   return {
     name: string(data.name, 20),
     mission: string(data.mission, 240),
@@ -90,10 +86,10 @@ export async function propose(ctx, config, api, input) {
   const stage = (plan, description) => preview(ctx, config, plan, description)
   if (op === 'device') return personal()
   if (op === 'avatar') {
-    const { pixels, preview } = portrait(input)
+    const { key, description } = portrait(input)
     const me = await api('me')
-    const body = publicData(ctx, { avatar: pixels, version: number(me.version) })
-    return stage({ op, body }, { op, name: me.name, pixels: input.pixels, preview })
+    const body = publicData(ctx, { avatar: key, version: number(me.version) })
+    return stage({ op, body }, { op, name: me.name, ...description })
   }
   if (op === 'mine') {
     const data = await api('agents?mine=true')

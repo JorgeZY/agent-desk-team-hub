@@ -58,6 +58,7 @@ const icons = {
   sunset: 'M2 18h20M5 22h14M6 15a6 6 0 1 1 12 0M12 2v3M3 6l2 2m16-2-2 2',
   moon: 'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11M18 2v6m-3-3h6',
   spark: 'M10 3l2 7 7 2-7 2-2 7-2-7-6-2 6-2z M19 2v6m-3-3h6',
+  shuffle: 'M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3-1 4-3m4-6c1-2 2-3 4-3h3m-3-3 3 3-3 3',
   minus: 'M4 12h16',
 
   town: 'M2 10 8 4l6 6m-10 0v10h8V10m3-4h5v6l2 2m-8 6h6v-6h-5M7 20v-5h2v5',
@@ -161,6 +162,7 @@ actions.copy = async (b) => {
     await navigator.clipboard.writeText(field.value ?? field.textContent)
     toast('已复制')
   } catch {
+    if (field.closest('details')) field.closest('details').open = true
     if (field.select) field.select()
     else {
       const range = document.createRange()

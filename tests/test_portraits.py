@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from hub.avatar import LOOKS, pocket, validate_avatar
+
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "hub" / "web"
 NODE = shutil.which("node")
@@ -23,16 +25,42 @@ def test_brand_and_public_gallery(lab):
     asset = browser.get(lab.url + "/assets/companions.js").raise_for_status()
     assert "javascript" in asset.headers["Content-Type"]
     assert asset.content == (ROOT / "plugins/desk/lib/companions.mjs").read_bytes()
+    for name in ("avatar.mjs", "looks.mjs"):
+        asset = browser.get(lab.url + "/assets/" + name).raise_for_status()
+        assert "javascript" in asset.headers["Content-Type"]
+        assert "node:fs" not in asset.text
+        if name == "looks.mjs":
+            assert json.loads(asset.text.removeprefix("export default ")) == LOOKS
+        else:
+            assert asset.content == (ROOT / "plugins/desk/lib/avatar.mjs").read_bytes()
+    for name in ("work.mjs", "local.mjs", "looks.json"):
+        assert browser.get(lab.url + "/assets/" + name).status_code == 404
 
 
-@pytest.mark.skipif(not NODE, reason="Node.js 20+ required for pixel-art tests")
-def test_art_and_generated_roles(tmp_path):
+@pytest.fixture
+def web_art(tmp_path):
+    if not NODE:
+        pytest.skip("Node.js 20+ required for pixel-art tests")
     # Serve the same modules as /assets without a canvas or a running browser.
     (tmp_path / "package.json").write_text('{"type":"module"}')
-    for name in ["portraits.js", "sprites.js"]:
+    for name in [
+        "portraits.js",
+        "sprites.js",
+        "characters.js",
+        "art.js",
+        "looks.js",
+        "avatar-file.js",
+    ]:
         shutil.copyfile(WEB / name, tmp_path / name)
     lib = ROOT / "plugins" / "desk" / "lib"
+    for name in ["looks.json", "looks.mjs", "avatar.mjs"]:
+        shutil.copyfile(lib / name, tmp_path / name)
     shutil.copyfile(lib / "companions.mjs", tmp_path / "companions.js")
+    return lib
+
+
+def test_art_and_generated_roles(tmp_path, web_art):
+    lib = web_art
     source = r"""
 import assert from 'node:assert/strict'
 import {companions,styleOf} from './companions.js'
@@ -82,3 +110,21 @@ console.log(JSON.stringify(Object.fromEntries(presets.map(k=>[k,sprite(k)]))))
 
         bridge = runpy.run_path(str(Path(desk) / "bridge" / "desk_personal.py"))
         assert animals == {name: bridge["sprite"](name) for name in animals}
+
+
+def test_detailed_art_roundtrips_and_pocket_agreement(tmp_path, web_art):
+    shutil.copyfile(ROOT / "tests/portraits.mjs", tmp_path / "test.mjs")
+    result = subprocess.run(
+        [NODE, "test.mjs", (web_art / "portrait.mjs").as_uri()],
+        cwd=tmp_path,
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
+    images = json.loads(result.stdout)
+    assert len(images) > 80
+    for key, thumbnail in images.items():
+        assert validate_avatar(key) == key
+        assert pocket(key) == thumbnail
+        assert len(thumbnail) == 256 and thumbnail.strip("0")
+        assert set(thumbnail) <= set("0123456789abcdef")

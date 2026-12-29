@@ -98,9 +98,9 @@
 
 ### 像素映射
 
-内置形象的键为 `fox`、`raccoon`、`chick`、`snow`、`panda`、`mint`。[网页画像](../hub/web/portraits.js)为 32×32，导出与硬件使用 [sprites.js](../hub/web/sprites.js) 的 12 份 16×16 图案。动物名称由新版 Bridge 展开，其余头像直接传像素。[个人形象](AVATAR.md)可以导出标准 JSON，也可在 Claude Code 用 `/desk:avatar` 生成。
+内置形象的键为 `fox`、`raccoon`、`chick`、`snow`、`panda`、`mint`。经典预设在[网页](../hub/web/portraits.js)上按 32×32 绘制，小屏继续用 [sprites.js](../hub/web/sprites.js) 的 12 份 16×16 图案。动物名称由 Bridge 展开。0.10.0 的 64×64 动态造型由 Hub 在输出 `/desk` 时按 [16 像素图层](../plugins/desk/lib/looks.json)单独绘制。32×32 或 64×64 自由像素图按覆盖率和颜色缩小。详见[个人形象](AVATAR.md)。不需要更新固件。
 
-自定义 `avatar` 是 256 位小写十六进制**字符串**，每个字符对应一个像素，逐行从左上到右下，`i = y * 16 + x`。`0` 为透明，`1` 至 `f` 为调色板索引。不接受空白头像、任意 URL、SVG 或脚本。导出包装见 [robot.json](assets/robot.json)，只含 `format` 与 `pixels`。
+硬件协议中的自定义 `avatar` 是 256 位小写十六进制**字符串**，每个字符对应一个像素，逐行从左上到右下，`i = y * 16 + x`。`0` 为透明，`1` 至 `f` 为调色板索引。不接受空白头像、任意 URL、SVG 或脚本。旧版文件示例见 [robot.json](assets/robot.json)。
 
 ```text
 0 transparent   1 #38283e   2 #70516b   3 #be6964

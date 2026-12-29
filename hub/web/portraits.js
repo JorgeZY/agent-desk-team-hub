@@ -1,5 +1,7 @@
 import { companions, styleOf } from './companions.js'
-import { residentsByPixel, sprite } from './sprites.js'
+import { presets, residentsByPixel, sprite } from './sprites.js'
+import { designOf, gridOf, symbols } from './avatar.mjs'
+import { characterPixels } from './characters.js'
 // Original town portraits on a 32px grid. Palette ramps run dark to light.
 // Every edge is placed on whole pixels, including the one-pixel idle frames.
 const ink = '382537',
@@ -821,9 +823,15 @@ function companion(p, { kind, coat, trim }, blink, walk, joy) {
   }
 }
 
-// Resolve the short-lived, high resolution artwork from an exact 16px key.
-// An unrecognised portrait stays pixel-perfect, including when re-exported.
+// Draw a native design or an indexed grid. Only exact legacy matches get
+// the hand-illustrated 32 px layers. Other old grids stay at their native size.
 export function portraitPixels(id, blink = false, walk = -1, joy = false) {
+  const design = designOf(id)
+  if (design) return characterPixels(design, blink, walk, joy)
+  if (id.length > 256) {
+    const { pixels, colors } = gridOf(id)
+    return [...pixels].map((v) => (v === '0' ? null : colors[symbols.indexOf(v) - 1]))
+  }
   const key = sprite(id)
   const index = residentsByPixel.get(key)
   const p = canvas()
@@ -855,7 +863,7 @@ const swatches = [
 export function cardColor(id) {
   const style = styleOf(id)
   if (style) return swatches[style.coat]
-  return id.length === 256 ? 'sky' : id
+  return presets.includes(id) ? id : 'sky'
 }
 const samples = { lop: 7, sprout: 1, hoot: 6, drake: 5, cloud: 2, orbit: 11, cat: 0, cap: 10 }
 export const gallery = Object.entries(samples).map(

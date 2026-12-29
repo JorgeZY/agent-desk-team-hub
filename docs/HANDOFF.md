@@ -1,6 +1,14 @@
-# 0.9 交接与复验
+# 0.10 交接与复验
 
 当前交付包含可自托管的 TeamHub、原生 Claude Code 市场插件和 [Agent Desk 硬件版本](../hardware/README.md)。下一位开发者从 [CLAUDE.md](../CLAUDE.md) 进入。运行侧使用 Python 3.12、SQLite、单 worker。插件侧使用 Node.js 内置模块。0.2 客户端仅为兼容与迁移保留。
+
+## 0.10 精细形象
+
+先升级 Hub，再更新用户级 desk 插件并刷新网页。旧款 16×16 头像、12 个经典预设和已生成的项目伙伴继续可用。未改变数据库版本、配对方式、会话路由、Bridge 或固件。新版形象写入后，回滚时使用升级前的同版本备份。
+
+- [头像规范](AVATAR.md)覆盖 64×64 动态造型、32×32 和 64×64 自由像素、PNG 转换及终端预览。可用[观星师](assets/astronomer.json)验证造型导入、改装、恢复和放大。用[小机器人](assets/robot.json)验证旧格式。
+- [测试](../tests/test_portraits.py)使用 Node 对照网页画法、插件编码和 Python 小屏输出。保持 `looks.json` 字段、选项和颜色表的顺序。插件包需包含 `lib/looks.json`、`lib/looks.mjs`、`lib/avatar.mjs`。启动后核对形象屋和小镇，避免镜像漏文件。
+- [双向测试](../tests/test_town.py)核对网页快照、旧协议和双头像协议。启用下文的 LVGL 测试后，详细造型与原有图案分别经过真实 Bridge 代码和串口替身。可用 `TEAM_HUB_HD_SHOT` 指定新造型的截图输出路径。
 
 ## 0.9 个人进度与原会话提醒
 

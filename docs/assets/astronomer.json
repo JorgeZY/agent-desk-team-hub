@@ -1,0 +1,14 @@
+{
+  "format": "agent-desk-look-v1",
+  "design": {
+    "hair": "waves",
+    "color": "violet",
+    "skin": "peach",
+    "coat": "navy",
+    "scarf": "amber",
+    "hat": "stars",
+    "glasses": "round",
+    "item": "star",
+    "outfit": "cape"
+  }
+}

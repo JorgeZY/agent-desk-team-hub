@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -15,6 +14,8 @@ from test_agents import CARD, register, session, task
 from test_native_plugin import NODE, Desk
 from test_plugin import pair
 from test_town import display
+
+from hub.avatar import DESK_RGB, pocket
 
 REPO = os.getenv("TEAM_HUB_DESK_REPO")
 
@@ -129,7 +130,8 @@ def test_personal_api(tmp_path, monkeypatch, lab, people):
 
 
 @pytest.mark.skipif(not REPO or not NODE, reason="set TEAM_HUB_DESK_REPO and install Node.js")
-def test_visitor_usb_frame(tmp_path, monkeypatch, lab, people, robot_pixels):
+@pytest.mark.parametrize("detailed", [False, True], ids=["original", "detailed"])
+def test_visitor_usb_frame(tmp_path, monkeypatch, lab, people, robot_pixels, detailed):
     """Render a real Bridge frame, using a serial stand-in and only synthetic accounts."""
     monkeypatch.syspath_prepend(str(Path(REPO).resolve(strict=True) / "bridge"))
     from desk_bridge import DeskDevice, DeskStore
@@ -139,10 +141,25 @@ def test_visitor_usb_frame(tmp_path, monkeypatch, lab, people, robot_pixels):
     sender.put("me", json={"name": "小林", "avatar": "panda", "version": 1}).raise_for_status()
     source = Desk(tmp_path, "visitor")
     source.pair(lab, sender)
-    source.confirm(source.run("avatar", pixels=robot_pixels))
-    costume = source.confirm(source.run("create", **{**CARD, "name": "研究员松果"}))["role"]
+    custom = {
+        "hair": "waves",
+        "color": "violet",
+        "hat": "stars",
+        "item": "star",
+        "glasses": "round",
+    }
+    personal_art = {"design": custom} if detailed else {"pixels": robot_pixels}
+    source.confirm(source.run("avatar", **personal_art))
+    sender_art = sender.get("me").json()["avatar"]
+    author = {**CARD, "name": "研究员松果"}
+    if detailed:
+        author["avatar"] = {"design": {"hair": "cat", "item": "camera", "scarf": "blue"}}
+    costume = source.confirm(source.run("create", **author))["role"]
     device, recipient, _ = display(lab, receiver)
-    target = register(recipient, name="产品小獭", avatar="fox", mission="核对演示范围")
+    hd = "".join("".join(c * 4 for c in row) * 4 for row in robot_pixels)
+    target = register(
+        recipient, name="产品小獭", avatar=hd if detailed else "fox", mission="核对演示范围"
+    )
     for personal in (False, True):
         visitor = (
             {}
@@ -177,9 +194,21 @@ def test_visitor_usb_frame(tmp_path, monkeypatch, lab, people, robot_pixels):
     wire = b"".join(call.args[0] for call in desk.link.write.call_args_list).splitlines()[0]
     assert b"synthetic private details" not in wire and token.encode() not in wire
     rows = json.loads(wire)["team"]["feed"]["in"]
-    assert [row["peer_avatar"] for row in rows] == ["".join(robot_pixels), BASES["mint"]]
+    expected = (
+        [pocket(sender_art), pocket(costume["avatar"])]
+        if detailed
+        else ["".join(robot_pixels), BASES["mint"]]
+    )
+    assert [row["peer_avatar"] for row in rows] == expected
     assert [row.get("peer_agent") for row in rows] == [None, costume["name"]]
-    assert all(row["avatar"] == BASES["fox"] and row["peer"] == "小林" for row in rows)
+    assert all(
+        row["avatar"] == ("".join(robot_pixels) if detailed else BASES["fox"])
+        and row["peer"] == "小林"
+        for row in rows
+    )
+    if detailed:
+        assert sender_art.startswith("look1-") and costume["avatar"].startswith("look1-")
+        assert b"look1-" not in wire and hd.encode() not in wire
     if simulator := os.getenv("TEAM_HUB_DESK_SIM"):
         frame = tmp_path / "frame.json"
         frame.write_bytes(wire)
@@ -205,12 +234,8 @@ def test_visitor_usb_frame(tmp_path, monkeypatch, lab, people, robot_pixels):
         rgb = pixels[len(header) :]
         # Compare every opaque pixel against the Hub palette. The active
         # visitor can hop two pixels while the target stands still.
-        art = (Path(__file__).resolve().parents[1] / "hub/web/art.js").read_text(encoding="utf8")
-        colors = re.findall(
-            r"#([0-9a-f]{6})", art.split("export const palette = [")[1].split("]")[0]
-        )
-        assert len(colors) == 15
-        palette = [None, *map(bytes.fromhex, colors)]
+        assert len(DESK_RGB) == 15
+        palette = [None, *DESK_RGB]
 
         def matches(grid, left, top):
             for i, key in enumerate(grid):
@@ -226,5 +251,5 @@ def test_visitor_usb_frame(tmp_path, monkeypatch, lab, people, robot_pixels):
             y = 66 + index * 73
             assert any(matches(row["peer_avatar"], 22, y - hop) for hop in (0, 2))
             assert matches(row["avatar"], 78, y)
-        if capture := os.getenv("TEAM_HUB_DESK_SHOT"):
+        if capture := os.getenv("TEAM_HUB_HD_SHOT" if detailed else "TEAM_HUB_DESK_SHOT"):
             Path(capture).write_bytes(pixels)

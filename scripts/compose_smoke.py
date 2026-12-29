@@ -120,7 +120,7 @@ class Instance:
                     "handle": "demo" + str(i),
                     "password": pw,
                     "name": "体验员" + str(i),
-                    "avatar": "fox",
+                    "avatar": ("look1-270087131", "01" * 2048, "fox")[i % 3],
                 },
             )
             return user
@@ -138,6 +138,18 @@ class Instance:
             assert "plugins/desk/lib/watch.mjs" in market.namelist()
             assert "plugins/desk/skills/watch/SKILL.md" in market.namelist()
             assert "plugins/desk/lib/portrait.mjs" in market.namelist()
+            assert "plugins/desk/lib/looks.mjs" in market.namelist()
+            for asset_name in ("avatar.mjs", "looks.mjs"):
+                address = first.base.removesuffix("api/v1/") + "assets/" + asset_name
+                with first.web.open(address, timeout=8) as module:
+                    assert "javascript" in module.headers["Content-Type"]
+                    body = module.read()
+                    if asset_name == "looks.mjs":
+                        assert json.loads(body.removeprefix(b"export default ")) == json.loads(
+                            market.read("plugins/desk/lib/looks.json")
+                        )
+                    else:
+                        assert body == market.read("plugins/desk/lib/avatar.mjs")
             asset = first.base.removesuffix("api/v1/") + "assets/companions.js"
             with first.web.open(asset, timeout=8) as js:
                 assert "javascript" in js.headers["Content-Type"]
@@ -252,6 +264,9 @@ class Instance:
             flush=True,
         )
         assert sender.desk.call("desk") == first.call("desk")
+        owner_image = first.call("desk")["team"]["owner"]["avatar"]
+        assert first.call("me")["avatar"].startswith("look1-")
+        assert len(owner_image) == 256 and set(owner_image) <= set("0123456789abcdef")
         assert first.call("desk")["team"]["pending"] == 14
         assert len(first.call("desk")["team"]["slots"]) == 3
         for api, _ in pairs:
@@ -289,7 +304,7 @@ class Instance:
                 assert row["peer_agent"] == sender.card["name"]
                 assert row["peer_avatar"] == sender.card["avatar"]
             else:
-                assert "peer_agent" not in row and row["peer_avatar"] == first.call("me")["avatar"]
+                assert "peer_agent" not in row and row["peer_avatar"] == owner_image
         print(
             "PASS 15 members, 14 exchanges, 3 legacy slots, private titles, missions and both portrait modes",
             flush=True,

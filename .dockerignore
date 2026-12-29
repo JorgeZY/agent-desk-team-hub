@@ -25,6 +25,7 @@
 !plugins/desk/bin/session.mjs
 !plugins/desk/lib/
 !plugins/desk/lib/*.mjs
+!plugins/desk/lib/looks.json
 !plugins/desk/skills/
 !plugins/desk/skills/*/
 !plugins/desk/skills/*/SKILL.md

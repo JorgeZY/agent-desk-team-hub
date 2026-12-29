@@ -130,6 +130,15 @@ def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  
     assert "error" in invoke(draft["confirm"], str(uuid.uuid4()))
     created = invoke(draft["confirm"], sid, True)
     assert created["role"]["here"] and created["committed"] == "create"
+    design = {"hair": "waves", "color": "violet", "glasses": "round", "item": "star"}
+    hd = invoke(
+        "/desk:avatar 紫发天文学家，戴圆眼镜", sid, True, {"op": "avatar", "design": design}
+    )
+    assert hd["local_preview"] and hd["description"]["size"] == 64
+    assert all(hd["description"]["design"][k] == v for k, v in design.items())
+    assert user.get("me").json()["avatar"] == user.me["avatar"]
+    assert invoke(hd["confirm"], sid, True)["committed"] == "avatar"
+    assert user.get("me").json()["avatar"].startswith("look1-")
     pixels = robot_pixels
     drawing = invoke("/desk:avatar 一个像素机器人", sid, True, {"op": "avatar", "pixels": pixels})
     assert drawing["local_preview"] and drawing["description"]["pixels"] == pixels

@@ -1,4 +1,4 @@
-# TeamHub 0.9 的 HTTP 与数据边界
+# TeamHub 0.10 的 HTTP 与数据边界
 
 API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使用 `GET /healthz`。Hub 是单 worker 的 FastAPI 服务。一个团队使用一个本地 SQLite WAL 卷。API 负责账号、路由、投递与版本一致性，不调用模型、不访问个人文件和串口。WebSocket 只是刷新通知。
 
@@ -29,9 +29,11 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 | `GET /invites`、`POST /invites`、`DELETE /invites/{id}` | 管理员创建 `{"count":14}`。一次 1–20 份，同时最多 50 份待用邀请，有效期 7 天 |
 | `POST /members/{id}/disable` | 管理员停用普通成员，撤销会话和令牌，取消尚未寄出、待确认或已确认处理的信件 |
 
-`GET /assets/companions.js` 提供与插件市场包 `plugins/desk/lib/companions.mjs` 一致的公开像素模板，不含团队数据。
+`GET /assets/companions.js`、`/assets/avatar.mjs` 和 `/assets/looks.mjs` 分别提供公开伙伴模板、头像编解码器与造型目录。目录使用市场包内的 `plugins/desk/lib/looks.json`，Hub 只输出这些公开数据。不会开放插件本地文件加载器、个人配置或其他插件脚本。
 
 资料示例为 `{"name":"小林","avatar":"raccoon"}`。登录名 2–32 位，字母或数字开头，可含 `_.-`，不区分大小写。显示名最多 20 字。浏览器和原生插件看到的成员公开字段只含 `id,name,avatar,active,version`。旧账号中的个人标签留给兼容客户端。项目、职责和专长归 Agent。参见[像素规范](AVATAR.md)。
+
+资料与 Agent 的 `avatar` 都是字符串。0.10.0 兼容 6 个动物名和 256 位小写十六进制图案，新增 `look1-` 加 9 位造型索引，以及 1024 或 4096 位的像素网格。自选调色板追加 `~` 和 1 至 63 组六位小写 RGB。整个字段最多 4475 字符。下标越界、尺寸错误或空白图会返回 422。文件、嵌套的造型 JSON 和外部图片地址不属于 HTTP 请求格式。
 
 ## 配对、凭据与硬件
 
@@ -60,7 +62,7 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 | `peer_agent` | 仅指定 Agent 送信时出现，取发出时的名字 | 不返回 |
 | `agent`、`avatar` | 被问的 Agent 名字和形象 | 被问的 Agent 名字和形象 |
 
-形象值是预设键或 256 位小写十六进制网格。`slots` 中的人名和角色名最多 10 字，`feed` 最多 20 字。无快照的旧问题沿用现有个人和目标名片。未指定 Agent 的历史信件仍为单头像。协商形象时响应上限为摘要 4096 字节，含列表 32768 字节。
+仅在 `/desk` 投影时，Hub 将高精度头像转换为小屏图案。`owner`、`slots` 和 `feed` 中的形象值始终为预设键或 256 位小写十六进制网格。`slots` 中的人名和角色名最多 10 字，`feed` 最多 20 字。无快照的旧问题沿用现有个人和目标名片。未指定 Agent 的历史信件仍为单头像。协商形象时响应上限为摘要 4096 字节，含列表 32768 字节。
 
 `GET /api/v1/personal` 属于个人电脑上的 **Bridge**，与 Hub 分开监听。详见[硬件接入](AGENT_DESK.md)。
 

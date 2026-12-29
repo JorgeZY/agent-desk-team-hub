@@ -4,6 +4,7 @@ import re
 from typing import Annotated, Literal, Self
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -11,6 +12,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from .avatar import MAX_LENGTH, validate_avatar
 
 
 class Model(BaseModel):
@@ -36,9 +39,7 @@ ID = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
 Handle = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,31}$")]
 Password = Annotated[str, StringConstraints(min_length=10, max_length=128)]
 Skill = Annotated[str, label(16)]
-Avatar = Annotated[
-    str, StringConstraints(pattern=r"^(fox|raccoon|chick|snow|panda|mint|[0-9a-f]{256})$")
-]
+Avatar = Annotated[str, StringConstraints(max_length=MAX_LENGTH), AfterValidator(validate_avatar)]
 Version = Annotated[int, Field(ge=1, le=2147483647)]
 
 
@@ -50,13 +51,6 @@ class Profile(Model):
     avatar: Avatar
     skills: list[Skill] = Field(default_factory=list, max_length=8)
     availability: Literal["available", "focus", "away"] = "available"
-
-    @field_validator("avatar")
-    @classmethod
-    def visible(cls, value):
-        if not value.strip("0"):
-            raise ValueError("blank avatar")
-        return value
 
     @field_validator("skills")
     @classmethod
@@ -77,11 +71,6 @@ class Edit(Profile):
 class Portrait(Model):
     avatar: Avatar
     version: Version
-
-    @field_validator("avatar")
-    @classmethod
-    def visible(cls, value):
-        return Profile.visible(value)
 
 
 class Topics(Model):
@@ -108,11 +97,6 @@ class Agent(Model):
     skills: list[Skill] = Field(min_length=1, max_length=8)
     project: Annotated[str, StringConstraints(strip_whitespace=True, max_length=32)] = ""
     avatar: Avatar | None = None
-
-    @field_validator("avatar")
-    @classmethod
-    def visible(cls, value):
-        return Profile.visible(value) if value is not None else None
 
     @field_validator("skills")
     @classmethod

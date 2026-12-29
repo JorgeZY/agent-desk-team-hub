@@ -6,6 +6,7 @@ from conftest import action, question
 from test_agents import CARD, register, session, task
 from test_plugin import pair
 
+from hub.avatar import MAX_LENGTH, pocket
 from hub.desk import DETAIL_BYTES, FEED_BYTES, FEED_LIMIT, PORTRAIT_BYTES, PORTRAIT_SLOT_BYTES
 
 V2 = {"X-Desk-Feed": "2"}
@@ -198,6 +199,69 @@ def test_personal_portrait_snapshot_and_upgrade_from_v4(lab, people):
     with lab.store.connect() as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_hd_snapshots_validate_before_storage_and_only_shrink_for_desk(lab, people):
+    _, a, b = people
+    left, s, _ = display(lab, a)
+    right, r, _ = display(lab, b)
+    hd = "0_" * 2048 + "~" + "fffefa" * 63
+    assert len(hd) == MAX_LENGTH
+    design = "look1-270807132"
+    compact = "01" * 512
+    for bad in (
+        "look1-00000000",
+        "look1-0000000000",
+        "look1-0000f0000",
+        "look1-00000000!",
+        "1" * 1024,
+        "0" * 4096,
+        "01" * 511,
+        "1" * 7 + "0" * 1017,
+        "11" * 512 + "~!abcde",
+        "02" * 512 + "~123456",
+        "0_" * 2048,
+        hd + "b",
+        hd + "~ffffff",
+        "01" * 128 + "~123456",
+        "00" * 2048 + "~ffffff",
+        "01" * 2048 + "~" + "https://invalid",
+    ):
+        put = s.put("plugin/avatar", json={"avatar": bad, "version": 1})
+        assert put.status_code == 422 and bad not in put.text
+        assert r.post("agents", json={**CARD, "avatar": bad}).status_code == 422
+    assert s.put("plugin/avatar", json={"avatar": design, "version": 1}).is_success
+    assert b.put("me", json={"name": "小晴", "avatar": hd, "version": 1}).is_success
+    assert a.get("me").json()["avatar"] == design
+    assert b.get("me").json()["avatar"] == hd
+    target = register(r, avatar=compact)
+    sent = s.post("plugin/send", json=task(target)).raise_for_status().json()
+    assert s.put("plugin/avatar", json={"avatar": "panda", "version": 2}).is_success
+    assert r.put(
+        "agents/" + target["agent_id"],
+        json={**CARD, "avatar": hd, "paused": False, "version": target["version"]},
+    ).is_success
+    for browser in (a, b):
+        row = browser.get("letters/" + sent["id"]).raise_for_status().json()
+        assert row["sender_avatar"] == design and row["target_avatar"] == compact
+    # Basic slots, the dual portrait protocol, and the feed all keep the same budget.
+    assert b.get("desk").json()["team"]["slots"][0]["avatar"] == "8" * 256
+    for device, direction, visitor in ((left, "out", "8" * 256), (right, "in", pocket(design))):
+        for opts in ({}, PORTRAITS):
+            result = device.get("desk", headers=opts).raise_for_status()
+            assert (
+                hd not in result.text and compact not in result.text and design not in result.text
+            )
+            team = result.json()["team"]
+            rows = [team["feed"][direction][0], *team["slots"]]
+            for row in rows:
+                assert row["avatar"] == ("1" if opts else "8") * 256
+                if opts:
+                    assert row["peer_avatar"] == visitor
+                else:
+                    assert "peer_avatar" not in row
+            if device is right:
+                assert team["owner"]["avatar"] == "8" * 256
 
 
 def test_feed_max_length_and_mixed_terminal_states(lab, people):

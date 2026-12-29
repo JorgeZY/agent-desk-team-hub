@@ -1,5 +1,6 @@
 import { portraits, presets } from './sprites.js'
 import { portraitPixels } from './portraits.js'
+import { palette as deskPalette } from './avatar.mjs'
 // Original pixel artwork. Coordinates snap to the logical pixel grid.
 const ix = Math.round,
   clamp = (x) => Math.min(1, Math.max(0, x))
@@ -48,25 +49,7 @@ function mail(g, x, y, accent = '#c9603b', scale = 1) {
   rect(g, -1, 0, 1, 1, '#fff4bc')
   g.restore()
 }
-// The same sixteen palette indices are used by AI portraits and Agent Desk.
-export const palette = [
-  'transparent',
-  '#38283e',
-  '#70516b',
-  '#be6964',
-  '#e45632',
-  '#ff9851',
-  '#ffcf60',
-  '#fff2ca',
-  '#fffefa',
-  '#8bdc94',
-  '#31977b',
-  '#2e5363',
-  '#62c3db',
-  '#6175b4',
-  '#b482d5',
-  '#f893ac',
-]
+export const palette = ['transparent', ...deskPalette.map((color) => '#' + color)]
 export { presets }
 export function pixelGrid(g, data, x, y, size = 1) {
   const step = size / 16
@@ -88,17 +71,18 @@ export function pixelGrid(g, data, x, y, size = 1) {
 
 const frames = new Map()
 function frame(id, blink, walk, joy) {
-  const key = [id, +blink, walk, +joy].join('/')
+  const key = id.length > 256 ? id : [id, +blink, walk, +joy].join('/')
   if (frames.has(key)) return frames.get(key)
   const image = document.createElement('canvas')
-  image.width = image.height = 32
-  const g = image.getContext('2d')
   const pixels = portraitPixels(id, blink, walk, joy)
+  const side = pixels ? Math.sqrt(pixels.length) : 16
+  image.width = image.height = side
+  const g = image.getContext('2d')
   if (pixels) {
     pixels.forEach((c, i) => {
-      if (c) rect(g, i % 32, Math.floor(i / 32), 1, 1, '#' + c)
+      if (c) rect(g, i % side, Math.floor(i / side), 1, 1, '#' + c)
     })
-  } else if (id.length === 256) pixelGrid(g, id, 0, 0, 32)
+  } else if (id.length === 256) pixelGrid(g, id, 0, 0, side)
   if (frames.size >= 256) frames.delete(frames.keys().next().value)
   frames.set(key, image)
   return image
@@ -112,14 +96,16 @@ function pet(g, x, y, id, t, options = {}) {
   g.imageSmoothingEnabled = false
   g.translate(ix(x), ix(y))
   g.scale(flip ? -scale : scale, scale)
-  g.drawImage(frame(avatar, t % 3890 < 145, move ? foot : -1, joy), -16, -32 + bob)
+  g.drawImage(frame(avatar, t % 3890 < 145, move ? foot : -1, joy), -16, -32 + bob, 32, 32)
   if (holding) mail(g, 4, -6)
   g.restore()
 }
 export function face(canvas, id, t) {
+  const source = frame(id, t % 3890 < 145, -1, false)
+  if (canvas.width !== source.width) canvas.width = canvas.height = source.width
   const g = canvas.getContext('2d')
-  g.clearRect(0, 0, 32, 32)
-  g.drawImage(frame(id, t % 3890 < 145, -1, false), 0, 0)
+  g.clearRect(0, 0, canvas.width, canvas.height)
+  g.drawImage(source, 0, 0)
 }
 function plant(g, x, y, n = 1, col = '#43526a', leaf = '#709984') {
   rect(g, x - 1, y - 5 * n, 2, 5 * n, col)

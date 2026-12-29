@@ -1,0 +1,81 @@
+{
+  "fields": {
+    "hair": ["bob", "short", "waves", "braids", "bun", "curls", "cat", "fox", "bunny"],
+    "color": ["brown", "black", "ginger", "gold", "silver", "mint", "blue", "violet", "pink", "red", "teal", "cream"],
+    "skin": ["peach", "warm", "tan", "umber", "deep"],
+    "coat": ["teal", "blue", "red", "rose", "violet", "leaf", "amber", "cream", "navy", "mint", "plum", "sky"],
+    "scarf": ["amber", "red", "blue", "teal", "rose", "cream", "leaf", "violet", "navy", "mint", "plum", "sky"],
+    "hat": ["none", "beret", "cap", "wizard", "phones", "flower", "leaf", "stars", "bow", "goggles"],
+    "glasses": ["none", "round", "square"],
+    "item": ["none", "camera", "letter", "star", "book", "coffee", "flower", "lantern", "brush"],
+    "outfit": ["coat", "dress", "cape", "overalls"]
+  },
+  "symbols": "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_",
+  "palette": ["38283e", "70516b", "be6964", "e45632", "ff9851", "ffcf60", "fff2ca", "fffefa", "8bdc94", "31977b", "2e5363", "62c3db", "6175b4", "b482d5", "f893ac"],
+  "tones": {
+    "brown": "35", "black": "12", "ginger": "56", "gold": "67", "silver": "78", "mint": "9c",
+    "blue": "dc", "violet": "e7", "pink": "f7", "red": "45", "teal": "a9", "cream": "78",
+    "rose": "f7", "leaf": "a9", "amber": "65", "navy": "bd", "plum": "2e", "sky": "c8",
+    "peach": "75", "warm": "76", "tan": "53", "umber": "35", "deep": "23"
+  },
+  "body": [
+    "0000000000000000",
+    "0000011111100000",
+    "00011HHHHhh11000",
+    "001hHHhhhhhhh100",
+    "001hhhhhhhhhh100",
+    "01hhhsShsssShh10",
+    "01hhS81SSS81Sh10",
+    "01hhS11SSS11Sh10",
+    "01hhfSSSSSSfsh10",
+    "001hhSs11sshh100",
+    "001Cc1ARRR1Cc100",
+    "01CCcCRCCCRCcC10",
+    "01S1cCC6CCRc1S10",
+    "0011cccccccc1100",
+    "0000111111110000",
+    "0000013101310000"
+  ],
+  "layers": {
+    "hair": {
+      "short": [1, 8, ["01hfSSSSSSfs10", "0011Ss11ss1100"]],
+      "waves": [0, 7, ["1H1..........1h1", "1h1..........1h1", "01h..........h10", "1H1..........1h1", "11............11"]],
+      "braids": [0, 8, ["1H1..........1H1", "1h1..........1h1", "1A1..........1A1", "1H1..........1H1", "11............11"]],
+      "bun": [3, 0, ["011110","1HHhh1","1hhRh1"]],
+      "curls": [1, 1, ["00111011101100","01Hhh1Hhh1Hh10","1hhHhhHhhHhhh1","01hhHhhhHhhh10"]],
+      "cat": [1, 0, ["01000000000010", "1h1001111001h1", "1f111HHhh111f1", "1fHhhhhhhhhHf1", "1hhhHhhHhhHhh1", "1hhhhhhHhhhhh1", "1hhh81hhh81hh1", "1h7711777117h1", "1hf77711777fh1", "01hh771177hh10"]],
+      "fox": [1, 0, ["01000000000010", "1H1001111001H1", "1h111HHhh111h1", "17hHhhhhhhHh71", "01hhHhhhhHhh10", "01hhhhhhhhhh10", "1hh781h7h817h1", "1h7711777117h1", "17f77711777f71", "01hh777777hh10"]],
+      "bunny": [1, 0, ["00110000001100", "01Hh100001Hh10", "01fh111111fh10", "01fHhhHHhhHh10", "01hhhhhhhhhh10", "1hhhhhhhhhhhh1", "1hhh81hhh81hh1", "1hhh11hhh11hh1", "1hfh771177hfh1", "01hh777777hh10"]]
+    },
+    "outfit": {
+      "dress": [3, 12, ["1cCCCCCCc1","1C8C8C8C81"]],
+      "cape": [2, 12, ["1ccCC66CCcc1","1cCCCAACCCc1","111......111"]],
+      "overalls": [4, 11, ["1A1CC1A1","1C6CC6C1","1cccccc1"]]
+    },
+    "hat": {
+      "beret": [2, 0, [".....11111..","..111CCCcc1.",".1cCcccc6c1.","1ccccc1111..",".11111......"]],
+      "cap": [2, 0, [".....1111...","..111CCCc11.",".1cCcccc6cc1","1CCCCCCccc11","11111111...."]],
+      "wizard": [1, 0, [".......1111...",".....11cCcc1..","...11cCcc11...","..1c6cccCcc1..","11cccccccccc11","11111111111111"]],
+      "phones": [0, 4, [".11..........11.","1AR1........1RA1","1Rb1........1bR1","1Rc1........1cR1",".11..........11."]],
+      "flower": [10, 2, [".88.","86R8",".88."]],
+      "leaf": [7, 0, ["...1a1","191a91",".1a11."]],
+      "stars": [10, 2, [".6..","686.",".6.8"]],
+      "bow": [9, 1, ["11..11","1R11R1","1RAAR1","11..11"]],
+      "goggles": [3, 3, ["1111111111","1c8111c811","1111111111"]]
+    },
+    "glasses": {
+      "round": [3, 5, [".222..222.","2817bb7182","271SSSS172",".222..222."]],
+      "square": [3, 5, ["b22b..b22b","b817bb718b","b71SSSS17b","b22b..b22b"]]
+    },
+    "item": {
+      "camera": [7, 11, ["11611","18bc1","11d11"]],
+      "letter": [7, 11, ["11111","18781","17771","11111"]],
+      "star": [9, 10, ["..6..",".686.","68686",".6.6."]],
+      "book": [7, 11, ["11111","18781","1RRR1","11111"]],
+      "coffee": [8, 10, [".8...","1111.","17871","1331."]],
+      "flower": [9, 10, [".ff.","f68f",".fa9","..a."]],
+      "lantern": [11, 10, [".11.","1661","1871","1661",".11."]],
+      "brush": [10, 9, ["..f1",".171",".13.","13..","1..."]]
+    }
+  }
+}

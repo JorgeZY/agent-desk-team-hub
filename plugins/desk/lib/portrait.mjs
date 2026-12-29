@@ -1,7 +1,8 @@
-// 16 x 16 indexed pixels, shared by Claude Code, the town and the device.
+// Preview what will appear on the physical Desk without flattening the Hub artwork.
 import { randomInt } from 'node:crypto'
+import { avatarData, encodeAvatar, pocket } from './avatar.mjs'
 import { companions, styleOf } from './companions.mjs'
-import { check } from './local.mjs'
+import { DeskError } from './local.mjs'
 
 const colors = [...'0123456789abcdef']
 const dots = [
@@ -24,22 +25,14 @@ const dots = [
 ]
 
 export function portrait(input) {
-  const rows = input.pixels
-  check(
-    Array.isArray(rows) &&
-      rows.length === 16 &&
-      rows.every((row) => typeof row === 'string' && /^[0-9a-f]{16}$/.test(row)),
-    '请按 16 行提供 pixels，每行 16 个小写十六进制字符。',
-  )
-  const pixels = rows.join('')
-  check(
-    pixels.replaceAll('0', '').length >= 8 && new Set(pixels).size >= 2,
-    '头像需要至少 8 个可见像素和 2 种像素值。',
-  )
-  return {
-    pixels,
-    // An offline preview readable in a fixed-width terminal. The actual palette is indexed.
-    preview: rows.map((row) => [...row].map((p) => dots[colors.indexOf(p)]).join('')).join('\n'),
+  try {
+    const key = encodeAvatar(input)
+    const data = avatarData(key)
+    const rows = pocket(key).match(/.{16}/g)
+    const preview = rows.map((row) => [...row].map((p) => dots[colors.indexOf(p)]).join('')).join('\n')
+    return { key, description: { ...data, size: data.design ? 64 : data.pixels.length, preview } }
+  } catch (err) {
+    throw new DeskError(err.message)
   }
 }
 

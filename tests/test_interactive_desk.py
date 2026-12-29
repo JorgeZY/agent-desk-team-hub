@@ -155,9 +155,13 @@ def terminal(desk, env, plugin):
                 proc.write("\x03")
                 time.sleep(0.2)
                 proc.write("\x03")
-                time.sleep(0.6)
+        # Claude can be closing its async listeners after both Ctrl-Cs.
+        # WinPTY may see the child exit between isalive() and SIGTERM.
+        reader.join(timeout=3)
         if proc.isalive():
-            proc.terminate(force=True)
+            with suppress(ProcessLookupError, PermissionError):
+                proc.terminate(force=True)
+            wait(lambda: not proc.isalive(), timeout=5)
         reader.join(timeout=2)
 
 
@@ -170,11 +174,18 @@ class Responder:
         self.read = set()
         self.drafted = set()
         self.errors = []
+        self.busy = threading.Event()
+        self.resume = threading.Event()
 
     def __call__(self, req, server):
         server.tool = ""
         messages = json.dumps(req.get("messages", []), ensure_ascii=False)
         matches = re.findall(r"DESK_WAKE ([a-f0-9]{32})", messages)
+        if not self.busy.is_set() and "SYNTHETIC_BUSY_REQUEST" in messages and not matches:
+            self.busy.set()
+            if not self.resume.wait(timeout=30):
+                self.errors.append("unrelated model turn timed out")
+            return
         if "DESK_RESULT " not in messages and not matches:
             return
         self.calls += 1
@@ -200,8 +211,9 @@ class Responder:
             letter = result.get("letter", {})
             if letter.get("id") == key:
                 assert key not in self.read
-                assert letter["picked_at"] and letter["question"] == self.allowed[key]
-                assert result["local_instructions"] == "TEST_LOCAL_NOTES"
+                question, notes = self.allowed[key]
+                assert letter["picked_at"] and letter["question"] == question
+                assert result["local_instructions"] == notes
                 self.read.add(key)
                 ask("reply", version=letter["version"], answer=ANSWER, source=REF)
             elif result.get("description", {}).get("letter_id") == key:
@@ -233,6 +245,25 @@ def model(env):
             thread.join(timeout=5)
 
 
+def queue_while_busy(device, touch, sender, proc, actor, letter):
+    # Simulate unrelated work in the disposable terminal before the first tap.
+    # The incoming request never travels through the terminal input stream.
+    key = letter["id"]
+    try:
+        proc.write("SYNTHETIC_BUSY_REQUEST")
+        time.sleep(0.35)
+        proc.write("\r")
+        device.wait(actor.busy.is_set, timeout=15)
+        handle = device.button(letter, "queue")
+        touch.select(device, letter)
+        touch.press(device, handle, "start")
+        device.wait(lambda: device.row(letter)["op"]["action"] == "queued")
+        assert sender.run("status", letter_id=key)["state"] == "open"
+        assert not actor.read and not actor.drafted
+    finally:
+        actor.resume.set()
+
+
 def test_two_interactive_sessions(lab, people):
     _, alice, bob = people
     with (
@@ -248,24 +279,25 @@ def test_two_interactive_sessions(lab, people):
         targets[0].pair(lab, bob, True)
         topics(bob)
         targets[1].home = targets[0].home
-        roles, profiles = [], []
-        for desk, name in zip(targets, ["Alpha", "Beta"], strict=True):
-            preview = desk.run("create", **{**CARD, "name": name}, instructions="TEST_LOCAL_NOTES")
-            roles.append(desk.confirm(preview)["role"])
-            profiles.append(profile(root / name, desk))
+        profiles = [profile(root / str(i), desk) for i, desk in enumerate(targets)]
+        roles = []
+        for i, name in [(0, "Alpha"), (0, "Another"), (1, "Beta")]:
+            desk = targets[i]
+            notes = "TEST_LOCAL_NOTES_" + name
+            preview = desk.run("create", **{**CARD, "name": name}, instructions=notes)
+            roles.append((i, desk.confirm(preview)["role"], notes))
 
         device = stack.enter_context(screen_bridge(REPO, targets[0], profiles))
         touch = stack.enter_context(lvgl(TOUCH))
-        models = []
+        models, terminals = [], []
         for desk, env in zip(targets, profiles, strict=True):
             actor = stack.enter_context(model(env))
             models.append(actor)
-            stack.enter_context(terminal(desk, env, plugin))
+            terminals.append(stack.enter_context(terminal(desk, env, plugin)))
             wait(lambda actor=actor: actor.calls > 0)
             assert not actor.errors, actor.errors
         cases = []
-        for n, index in enumerate([0, 0, 1]):
-            role = roles[index]
+        for n, (index, role, notes) in enumerate(roles):
             question = f"TEST_BODY_{n}"
             letter = sender.confirm(
                 sender.run(
@@ -276,20 +308,23 @@ def test_two_interactive_sessions(lab, people):
                     question=question,
                 )
             )["letter"]
-            models[index].allowed[letter["id"]] = question
+            models[index].allowed[letter["id"]] = (question, notes)
             cases.append((index, letter))
         device.tick(refresh=True)
         for _, letter in cases:
             device.button(letter, "start", timeout=16)
         assert [m.calls for m in models] == [1, 1]
 
-        for index, letter in cases:
+        for i, (index, letter) in enumerate(cases):
             key = letter["id"]
             actor, other = models[index], models[1 - index]
             idle = other.calls
-            start = device.button(letter, "start")
-            touch.select(device, letter)
-            touch.press(device, start, "start")
+            if i == 0:
+                queue_while_busy(device, touch, sender, terminals[index], actor, letter)
+            else:
+                start = device.button(letter, "start")
+                touch.select(device, letter)
+                touch.press(device, start, "start")
             device.wait(
                 lambda key=key, actor=actor, other=other: (
                     key in actor.drafted or actor.errors or other.errors

@@ -1,4 +1,4 @@
-# TeamHub 0.6 的 HTTP 与数据边界
+# TeamHub 0.7 的 HTTP 与数据边界
 
 API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使用 `GET /healthz`。Hub 是单 worker 的 FastAPI 服务。一个团队使用一个本地 SQLite WAL 卷。API 负责账号、路由、投递与版本一致性，不调用模型、不访问个人文件和串口。WebSocket 只是刷新通知。
 
@@ -44,6 +44,7 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 | `DELETE /plugin/connection` | 由本机带路由插件凭据撤销自身。网页也可在 `DELETE /tokens/{id}` 断开。撤销父连接同时撤销小屏，可单独撤销小屏 |
 | `PUT /tokens/{id}/topics` | 仅本人网页可对自己的只读设备凭据提交 `{"enabled":true}` 或 `{"enabled":false}`。撤销凭据会级联移除授权 |
 | `GET /desk` | 基础摘要 `{"team":{"v":1,"owner":{…},"pending":3,"slots":[…]}}`。旧设备和兼容网页最多 2048 字节、三项待办。只读凭据读取时更新 `seen` |
+| `POST /plugin/desk` | 仅带原会话证明的插件可提交 `{"stream":"16位小写十六进制"}`。校验本人同一连接下的有效小屏、详情开关和投影。仅返回最近 6 条来信中的可操作子集 `items[]`，字段 `id,agent,key,version,stage,expires`。不返回标题、正文、姓名或草稿 |
 | `PUT /plugin/avatar` | 本人插件确认后提交 `avatar,version`，只修改自己的头像并递增资料版本，返回 `name,avatar,version`。不会修改 Agent |
 
 已单独授权的 `screen_` 凭据发送 `X-Desk-Feed: 2` 才获得 `team.feed`。默认整个响应不超过 12288 字节。`in` 和 `out` 各取最近变更的 6 条已发问题，保留终态，排除草稿。行字段为 `key,peer,agent,avatar,topic,stage`。`peer` 对收到的问题是提问人，对发出的问题是接收人。`agent` 保留提问当时的角色名。同时带 `X-Desk-Details: 1` 时，每行可带 `mission`，取自提问时的公开职责，最多 240 字，此时整个响应不超过 24576 字节。缺少介绍时省略。两个请求头都不授予权限。`stage` 为 `open,accepted,working,replied,done,declined,cancelled,expired` 之一，`working` 由 `accepted` 加 `picked_at` 推导。`stream,notice,key` 为只用于显示和去重的标记，不可用于查询信件。字段验证、降级和通知逻辑见[硬件协议](AGENT_DESK.md)。
@@ -87,6 +88,8 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 | 取件 | `POST /letters/{id}/read` | 返回完整任务。首次接收会话取件写入 `picked_at`，不改变版本。重复读取保持同一回执 |
 | 回复 | `POST /plugin/{id}/reply`，`{"answer":"…","source":"…","version":3,"draft_version":0}` | 要求已取件。在同一事务发布并清理中间记录，`replied`，版本 4 |
 | 完成 | 发起会话使用 `POST /plugin/{id}/decide`，`{"action":"done","version":4}` | `done`。`decline` 供接收方婉拒，`cancel` 供发起方撤回，两者限 open 或 accepted |
+
+从触屏发起的 `accept` 与 `reply` 请求另带 `stream`，在写事务内复核当前投影、角色、版本、暂停和过期状态。其他带 `stream` 的决定一律拒绝。旧客户端原会话操作可省略该字段。`screen_` 凭据没有写权限。发起、审核、排队和关闭本机预览不产生公开草稿。设备只向 Bridge 发送短期凭证，协议见 [Agent Desk](AGENT_DESK.md)。
 
 `POST /plugin/send` 默认用本人头像。若用 Agent 送信，在同一请求中同时给出 `from_agent_id` 和 `from_agent_version`。两项必须匹配本人、当前会话内已发布且未暂停的插件角色。只传一项、伪造头像或角色不属于本人返回 422，错误会话或非插件角色返回 403，暂停或旧版本返回 409。Hub 在同一事务写 `letter_portraits`、发布问题，失败整体回滚。不接受直接传入的像素、姓名或真实会话 ID。无需在客户端保存新身份。相同 `client_id` 的重试保留原图，修改代送选择后重用同一键会冲突。
 

@@ -151,7 +151,7 @@ async def lifespan(app):
 def create_app(folder=None, origin=None):
     app = FastAPI(
         title="TeamHub",
-        version="0.6.0",
+        version="0.7.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,

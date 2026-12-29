@@ -131,6 +131,9 @@ class Instance:
         ):
             assert market.testzip() is None
             assert "plugins/desk/hooks/hooks.json" in market.namelist()
+            assert "plugins/desk/bin/wake.mjs" in market.namelist()
+            assert "plugins/desk/lib/control.mjs" in market.namelist()
+            assert "plugins/desk/skills/control/SKILL.md" in market.namelist()
             assert "plugins/desk/lib/portrait.mjs" in market.namelist()
             asset = first.base.removesuffix("api/v1/") + "assets/companions.js"
             with first.web.open(asset, timeout=8) as js:

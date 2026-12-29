@@ -2,9 +2,13 @@
 
 **一个团队，一座小镇。每个项目角色都由创建它的 Claude Code 会话负责。**
 
-0.6 面向十几人的 Claude Code 团队。在小镇里点居民看他创建的 Agent，点身边的小伙伴直接打开项目名片。个人电脑上的 `desk` 插件负责创建、查找、委派和答复。桌上的 Agent Desk 可以同时跟踪「问我的」和「我问的」。
+0.7 面向十几人的 Claude Code 团队。在小镇里点居民看他创建的 Agent，点身边的小伙伴直接打开项目名片。个人电脑上的 `desk` 插件负责创建、查找、委派和答复。桌上的 Agent Desk 可以同时跟踪「问我的」和「我问的」。
 
 ![小镇、居民和随机生成的项目角色，使用合成账号](docs/assets/town.png)
+
+**[在 Agent Desk 上处理委派](docs/TOUCH.md)**　启用 `/desk:control on` 后，在小屏点「确认并开始」就能唤醒角色所属的原会话。答复先保存在本机。你可以翻页看完正文和来源，再点「确认发送」。升级不会自动启用这项权限。
+
+![确认开始、阅读答复、确认发送](docs/assets/desk-review.png)
 
 ## 团队已有小镇
 
@@ -17,7 +21,7 @@
 /desk:connect https://desk.example.org
 ```
 
-**没有 GitHub 仓库权限也能安装**。在已登录的团队 HTTPS 页面或 Hub 本机的「连接插件 → 安装插件和获取配对码 → 没有仓库权限？」下载本地市场包。解压到固定目录，把第一条命令的网址换成这个目录的绝对路径。在线安装需要 Git 能非交互读取私有仓库。
+**离线安装**。在已登录的团队 HTTPS 页面或 Hub 本机的「连接插件 → 安装插件和获取配对码 → 离线安装」下载本地市场包。解压到固定目录，把第一条命令的网址换成这个目录的绝对路径。也可从 [v0.7.0 发行页](https://github.com/JorgeZY/agent-desk-team-hub/releases/tag/v0.7.0) 获取相同的市场包。
 
 打开「小镇设置 → 连接插件」，输入自己刚生成的 8 位配对码。使用小屏时勾选「连接我的 Agent Desk」，再决定是否允许「显示问题标题和 Agent 介绍」。确认后，回到本机输入 `/desk:connect`。每台电脑配对一次，供自己的各项目使用。无需配置 MCP、Python 客户端或在各项目写设置。
 
@@ -36,7 +40,7 @@
 
 **让你的形象送信**。普通委派会带上你的个人形象。想让某个 Agent 出场时，在它所属的会话里输入 `/desk:delegate 让我的研究员松果送信，问产品小獭，周五能演示批量导出吗？`。核对预览里的送信者，再由本人确认。对方看到你的名字和松果的形象，答复仍回到这个会话。
 
-在创建角色的会话输入 `/desk:inbox`，选择「我来处理」或「婉拒」。确认处理后，用 `/desk:inbox <ID>` 查看问题，再通过 `/desk:reply` 准备答复。任务发出和答复发布前都要核对预览。接收方关闭 Claude Code 时任务会在时限内排队，Hub 不会主动启动其终端。
+不用小屏时，在创建角色的会话输入 `/desk:inbox`，选择「我来处理」或「婉拒」。确认处理后，用 `/desk:inbox <ID>` 查看问题，再通过 `/desk:reply` 准备答复。任务发出和答复发布前都要核对预览。接收方关闭 Claude Code 时任务会在时限内排队，Hub 不会主动启动其终端。
 
 [插件安装、命令与旧角色迁移](docs/CLAUDE_CODE.md) · [非编程与编程演练](docs/SCENARIOS.md)
 
@@ -65,7 +69,7 @@ docker compose exec hub python -m hub.manage bootstrap
 | --- | --- | --- |
 | 本机 Claude Code 插件 | 编辑角色、按专长匹配、准备委派、处理任务、预览与确认 | 项目路径、原始 Session ID、私有工作说明和未确认草稿不上送 Hub |
 | TeamHub | 账号、配对、公开名片、离线投递、权限、状态和回执 | 服务器保存已发布的请求和答复。双方网页显示新任务的主题、角色介绍和进度，其他人看不到 |
-| Agent Desk | 查看对方、目标 Agent、公开职责、问题和进度。`/desk:device` 可检查 Bridge 和 USB | 标题和介绍按设备授权，收发各 6 条。正文、答复和批准动作留在原会话 |
+| Agent Desk | 查看对方、目标 Agent、公开职责、问题和进度。`/desk:device` 可检查 Bridge 和 USB | 标题和介绍按设备授权，收发各 6 条。问题正文由原会话读取。另行授权后可在小屏开始处理、预览草稿和确认发送 |
 
 服务端不运行 Claude，也不需要模型密钥。正常使用 Claude Code 时，输入及插件返回给当前 Claude 的数据仍按个人 Claude 环境处理。数据库与备份含已发送的内容，运营者应按团队敏感资料保管。
 
@@ -73,7 +77,7 @@ docker compose exec hub python -m hub.manage bootstrap
 
 [观看 18 秒送信动画、音效与触控演示](docs/assets/agent-desk-questions.mp4) · [六个关键画面](docs/assets/desk-flow.png)
 
-搭配本仓库的 [Agent Desk 硬件接入说明](docs/AGENT_DESK.md) 和 [硬件补丁](hardware/README.md) 使用。安装新版 Bridge 和支持 `TEAM_FEED=2 TEAM_DESC=1 TEAM_PEER=1` 的固件，授权详情后打开「设置 → 问答」。已配对的设备可在网页「连接插件」里单独点「显示详情」。摘要也可以显示来访者和目标 Agent。详情再显示当时的公开职责、问题标题与处理进度。长介绍可点开翻页。旧设备仍能按原有能力显示摘要或标题。没有硬件也能使用完整插件流程。
+搭配本仓库的 [Agent Desk 硬件接入说明](docs/AGENT_DESK.md) 和 [硬件版本](hardware/README.md) 使用。安装新版 Bridge 和支持 `TEAM_FEED=2 TEAM_DESC=1 TEAM_PEER=1 TEAM_OPS=1` 的固件，授权详情后打开「设置 → 问答」。已配对的设备可在网页「连接插件」里单独点「显示详情」。摘要也可以显示来访者和目标 Agent。详情再显示当时的公开职责、问题标题与处理进度。长介绍可点开翻页。旧设备仍能按原有能力显示摘要或标题。没有硬件也能使用完整插件流程。
 
 ## 继续开发
 

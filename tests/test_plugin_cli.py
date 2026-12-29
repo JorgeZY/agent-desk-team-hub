@@ -114,8 +114,13 @@ def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  
 
     sid = str(uuid.uuid4())
     p = invoke("/desk:connect " + lab.url, sid)
-    assert user.post("pair/approve", json={"code": p["pairing_code"]}).is_success
+    assert user.post(
+        "pair/approve", json={"code": p["pairing_code"], "with_desk": True, "with_topics": True}
+    ).is_success
     assert invoke("/desk:connect", sid, True)["paired"]
+    assert invoke("/desk:control on", sid, True)["enabled"]
+    assert not invoke("/desk:control status", str(uuid.uuid4()))["enabled"]
+    assert not invoke("/desk:control off", sid, True)["enabled"]
     draft = invoke("Create a test role", sid, True, {"op": "create", **CARD})
     assert draft["local_preview"] and not user.get("agents").json()["agents"]
     assert "error" in invoke(draft["confirm"], str(uuid.uuid4()))

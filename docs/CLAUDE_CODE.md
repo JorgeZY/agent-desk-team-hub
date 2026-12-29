@@ -4,7 +4,7 @@
 
 ## 从团队市场安装
 
-按 [Claude Code 官方市场说明](https://code.claude.com/docs/en/plugins/create-marketplace) 添加 GitHub 仓库。先在终端检查 `node --version`、`git --version` 和 `claude --version`。本次使用 Claude Code 2.1.330 验证。需要允许加载团队插件和 Hook，且 Git 能读取私有仓库。请先确认仓库来源和本地插件代码。
+按 [Claude Code 官方市场说明](https://code.claude.com/docs/en/plugins/create-marketplace) 添加 GitHub 仓库。先在终端检查 `node --version`、`git --version` 和 `claude --version`。本次使用 Claude Code 2.1.330 验证。需要允许加载团队插件和 Hook，在线安装还需 Git 能访问 GitHub。请先确认仓库来源和本地插件代码。
 
 在 Claude Code 命令行内逐行输入。
 
@@ -14,11 +14,11 @@
 /reload-plugins
 ```
 
-使用个人范围即可覆盖多个项目。也可在终端运行 `claude plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git` 和 `claude plugin install desk@agent-desk --scope user`，之后重启 Claude Code。GitHub 简写可能使用 SSH。完整 HTTPS 地址需要 Git 在不提示输入凭据时也能读取私有仓库。不要把访问令牌写入命令或 URL。
+使用个人范围即可覆盖多个项目。也可在终端运行 `claude plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git` 和 `claude plugin install desk@agent-desk --scope user`，之后重启 Claude Code。GitHub 简写可能使用 SSH。完整 HTTPS 地址需要 Git 在不提示输入凭据时也能读取仓库。不要把访问令牌写入命令或 URL。
 
-### 没有 GitHub 权限时
+### 离线安装
 
-从登录后的团队 HTTPS 站点或本机回环地址打开「连接插件 → 安装插件和获取配对码 → 没有仓库权限？」，下载 `agent-desk-marketplace.zip`。管理员也可以从可信渠道分发同一压缩包。解压到固定目录，确认目录中有 `.claude-plugin/marketplace.json` 和 `plugins/desk/`。第一条命令改为 `/plugin marketplace add <解压目录的绝对路径>`，其余步骤完全一致。升级时将新版市场包解压到同一目录，再更新插件。市场包只含插件代码与清单，没有任何配对信息。
+从登录后的团队 HTTPS 站点或本机回环地址打开「连接插件 → 安装插件和获取配对码 → 离线安装」，下载 `agent-desk-marketplace.zip`。管理员也可以从可信渠道分发同一压缩包。解压到固定目录，确认目录中有 `.claude-plugin/marketplace.json` 和 `plugins/desk/`。第一条命令改为 `/plugin marketplace add <解压目录的绝对路径>`，其余步骤完全一致。升级时将新版市场包解压到同一目录，再更新插件。市场包只含插件代码与清单，没有任何配对信息。
 
 ## 从 0.4 或 0.5 升级
 
@@ -30,7 +30,7 @@ claude plugin update desk@agent-desk
 claude plugin list
 ```
 
-列表应显示 `desk@agent-desk` 版本 `0.6.0`。先升级 Hub，再更新插件。旧插件仍能发出带个人形象的问题。指定自己的 Agent 送信需要新版插件。设备同时显示两种形象需要[新版 Bridge 和固件](AGENT_DESK.md)。正常升级无需重新配对。
+列表应显示 `desk@agent-desk` 版本 `0.7.0`。先升级 Hub，再更新插件。旧插件仍能发出带个人形象的问题。指定自己的 Agent 送信需要新版插件。设备同时显示两种形象需要[新版 Bridge 和固件](AGENT_DESK.md)。正常升级无需重新配对。
 
 ## 每台电脑首次配对
 
@@ -69,11 +69,14 @@ claude plugin list
 | 取件 | 确认处理后输入 `/desk:inbox <ID>`，首次读取会发出取件回执。发起方也用此命令查收答复 |
 | 准备答复 | `/desk:reply 请回复 <ID>，写明结论、来源版本和待确认项。` |
 | 撤回、完成 | 发起方用 `/desk:delegate 撤回 <ID>` 或 `/desk:inbox 标记完成 <ID>` |
+| 授权当前会话的小屏操作 | 亲自输入 `/desk:control on`，查看用 `/desk:control status`，关闭用 `/desk:control off`。详见[触屏处理](TOUCH.md) |
 | 查看设备 | `/desk:device` 区分本机 Bridge、USB 与小屏授权。详见 [Agent Desk](AGENT_DESK.md) |
 
-**核对预览**。写操作先生成本地预览，确认题目、目标、可分享内容与本地说明。请亲自输入该次返回的 `/desk:confirm <10位码>` 或 `/desk:discard <10位码>`。预览绑定当前项目、主会话和本次配对，一次有效，10 分钟失效。更改内容后使用新预览。网络结果不明确时查名片或进度再决定，避免重复委派。插件不通过 Shell 或模型工具执行确认。
+**核对预览**。在终端写操作先生成本地预览，确认题目、目标、可分享内容与本地说明。请亲自输入该次返回的 `/desk:confirm <10位码>` 或 `/desk:discard <10位码>`。预览绑定当前项目、主会话和本次配对，一次有效，10 分钟失效。更改内容后使用新预览。网络结果不明确时查名片或进度再决定，避免重复委派。插件不通过 Shell 或模型工具执行确认。
 
 <img src="assets/delegate.png" alt="项目名片与委派指令" width="320">
+
+开启[触屏处理](TOUCH.md)后，可在 Agent Desk 确认开始。接收方的原会话自动读题、起草，在小屏核对正文与来源后确认发送。委派、创建和编辑角色等操作仍在终端预览确认。
 
 ## 恢复与迁移
 

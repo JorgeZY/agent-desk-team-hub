@@ -1,17 +1,22 @@
-# 从私有交付包恢复 Agent Desk 开发分支
+# Agent Desk 硬件端
 
-[agent-desk-personal-api.patch](agent-desk-personal-api.patch) 是一份包含 PNG 的 Git binary patch，针对硬件仓库基线 `3529cb9ee72509b8793c257e8b8b3cbbd3101fd2`。补丁含双向问答、对方和目标角色、提问时的公开介绍与翻页、像素形象、触摸进度、信封动画与声音。新版 Bridge 和固件用 `TEAM_DESC=1` 协商介绍，用 `TEAM_PEER=1` 独立协商送信者和目标 Agent 的双头像。可用 `/desk:device` 里的 `agent_descriptions`、`visitor_portraits` 核对支持情况。参见 [LVGL 演示](../docs/assets/agent-desk-questions.mp4)。使用独立目录。下例从本仓库根目录启动，假定兄弟目录 `agent-desk-personal` 尚不存在。
+TeamHub 0.7.0 与 [Agent Desk Windows v0.7.0](https://github.com/JorgeZY/agent-buddy-esp32/releases/tag/windows-v0.7.0) 配套。固件、Bridge、模拟器和测试使用同一份[硬件仓库源码](https://github.com/JorgeZY/agent-buddy-esp32/tree/windows-v0.7.0)。新版直接使用发行标签。历史补丁只用于重现旧的 0.5.2 开发基线，v0.7.0 无需套用。
+
+## 获取与验证
 
 ```sh
-git clone https://github.com/JorgeZY/agent-buddy-esp32.git ../agent-desk-personal
-git -C ../agent-desk-personal switch -c feature/desk-personal-api 3529cb9ee72509b8793c257e8b8b3cbbd3101fd2
-git -C ../agent-desk-personal apply --check --index ../agent-desk-team-hub/hardware/agent-desk-personal-api.patch
-git -C ../agent-desk-personal apply --index ../agent-desk-team-hub/hardware/agent-desk-personal-api.patch
-git -C ../agent-desk-personal write-tree
+git clone --branch windows-v0.7.0 --depth 1 https://github.com/JorgeZY/agent-buddy-esp32.git ../agent-buddy-esp32
+cd ../agent-buddy-esp32
+cmake -S simulator -B simulator/build -DAGENT_SIM_SDL=OFF -DBUILD_TESTING=ON
+cmake --build simulator/build --parallel 2
+ctest --test-dir simulator/build --output-on-failure
 ```
 
-Hub 目录名如有变化，调整两个相对路径。最后一行应输出 `85111cd6a7473afb1b238b2dd609c2499f75ae9c`，与原工作站上的本地提交 `f2d52eed1fe245538b1a44cb5200bc488b09e9bf` 的 Git 树完全相同。无需获取该本地提交。补丁 SHA-256 为 `dfbd65980734e3fa588789a0f93bea8175473979a4da730e5196b6248d7f47ca`。
+[硬件仓库的开发环境](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/simulator/README.md) 说明工具链与依赖。Windows 安装包和固件从发行页获取。打包或编译不会写入设备。刷写会修改设备数据，单独取得授权并备份。
 
-将 `TEAM_HUB_DESK_REPO` 设为恢复后的硬件仓库绝对路径，回 Hub 运行 `uv run --locked --extra client python -m pytest -q tests/test_personal_api.py`。需复查实际渲染时，设置 `TEAM_HUB_DESK_SIM` 指向编译出的模拟器，测试会逐像素验证[两种送信方式](../docs/assets/desk-visitors.png)。在硬件仓库中阅读 `docs/team-hub.md` 了解构建、打包和真机验收。参见 [Agent Desk 实现说明](../docs/AGENT_DESK.md)。
+## 查代码
 
-补丁包含本私有项目的使用说明。硬件仓库的公开稳定分支仍为原版本，本次交付未向其推送，也没有发布固件或写入设备。
+- `bridge/desk_personal.py` 负责只读投影和授权变化，`bridge/desk_relay.py` 处理短期按钮、忙碌排队和草稿，`bridge/desk_bridge.py` 负责回环 HTTP、签名与 USB。
+- `agent_desk_device/agent_desk_device.ino` 声明 `TEAM_OPS=1` 并写触摸回包，`simulator/src/demo_source.c` 解析设备帧，`live_source.c` 处理租约和提醒。
+- `desk_views.c` 控制列表、详情和预览命中区域，`desk_draft.c` 建立分页索引。每个屏幕共用一个草稿缓冲，不按问题数量分配正文内存。
+- `simulator/tests/test_hub_device.c` 含测试专用的 `--wire` 模式，配合本仓库的 [test_desk_control.py](../tests/test_desk_control.py) 做跨仓库联测。[硬件协议](../docs/AGENT_DESK.md) 和[用户流程](../docs/TOUCH.md) 记录了安全边界。

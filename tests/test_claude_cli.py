@@ -54,6 +54,8 @@ class Model(BaseHTTPRequestHandler):
                         scan(item)
 
             scan(req.get("messages", []))
+            if dispatch := getattr(state, "dispatch", None):
+                dispatch(req, state)
         for message in req.get("messages", []):
             if message.get("role") != "user" or not isinstance(message["content"], list):
                 continue

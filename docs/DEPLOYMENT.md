@@ -4,7 +4,7 @@
 
 适合一个团队、一份本地 SQLite 数据卷和一个 Uvicorn worker。Docker 主机可以是一台常开的内网 Linux 机器。建议先把团队服务放在 VPN 或公司网络内。不要把本机 Desk Bridge、USB 串口、Docker Socket 或用户主目录挂进容器。
 
-在能访问私有仓库的电脑上拉取源码，或把源码包放到部署主机。需要 Docker Engine 与支持 `up --wait` 的 Compose 插件。可参考 [Docker 官方 Ubuntu 安装说明](https://docs.docker.com/engine/install/ubuntu/)。
+可用 Git 拉取源码，或把[发行页](https://github.com/JorgeZY/agent-desk-team-hub/releases/tag/v0.7.0)的源码包放到部署主机。Linux amd64 主机也可以下载离线部署包，按照内附 `README.txt` 导入镜像并使用 `--no-build` 启动。需要 Docker Engine 与支持 `up --wait` 的 Compose 插件。可参考 [Docker 官方 Ubuntu 安装说明](https://docs.docker.com/engine/install/ubuntu/)。
 
 ```sh
 docker compose version
@@ -93,13 +93,13 @@ curl -fsS http://127.0.0.1:47832/healthz
 
 1. 确认当前提交和镜像 ID，先导出完整备份，保留旧镜像或可回退的版本标签。
 2. 在新工作目录审阅变更与数据库迁移说明。运行测试并演练恢复，再更新正式工作目录和镜像。
-3. 执行 `docker compose up -d --build --wait`，核对健康状态、原账号、历史记录和两端协作。当前数据库版本为 5。0.4 和 0.5 使用版本 4。0.6 在已有库新增 `letter_portraits`，不回填历史形象，不需要重新配对或重存头像。0.1 到 0.3 的数据库版本 1、2、3 在首次启动时以同一事务补全路由、`pairing`、`connections`、`plugin_agents`、`plugin_mail`、`screen_topics` 及相应索引和撤销触发器。旧小屏凭据默认继续只读摘要，需本人明确授权标题。未知版本停止启动。
+3. 执行 `docker compose up -d --build --wait`，核对健康状态、原账号、历史记录和两端协作。0.7 继续使用 0.6 的数据库版本 5，保留原会话绑定、配对和问题。需要触屏处理时依次更新 Hub、插件、Bridge 和固件，并在目标会话单独授权。0.4 和 0.5 使用版本 4。0.6 在已有库新增 `letter_portraits`，不回填历史形象，不需要重新配对或重存头像。0.1 到 0.3 的数据库版本 1、2、3 在首次启动时以同一事务补全路由、`pairing`、`connections`、`plugin_agents`、`plugin_mail`、`screen_topics` 及相应索引和撤销触发器。旧小屏凭据默认继续只读摘要，需本人明确授权标题。未知版本停止启动。
 4. 成员从市场安装并配对插件，参考[旧版角色迁移](CLAUDE_CODE.md)。在保持原电脑、路径、密钥、根地址和会话的情况下，由本人逐个确认升级旧角色。旧信件仍由旧流程完成。代理须保留 `X-Desk-Session`、`X-Desk`、`X-Desk-Feed`、`X-Desk-Details`、`X-Desk-Portraits`、`Authorization` 且不记录这些头。若新版设备有摘要却一直没有问题，先确认设备已获标题权限，再检查反向代理是否转发 `X-Desk-Feed: 2`。有标题但缺介绍时，核对 `X-Desk-Details: 1`、Bridge 与设备的 `TEAM_DESC=1` 能力。
 5. 跨电脑使用时，先确定团队 HTTPS 根地址再创建正式角色。变更根地址会改变会话路由。局域网裸 HTTP 仅用于受控网页预览，远端插件与小屏不会连接此类地址。
 
-**回滚**。不要用旧镜像直接打开升级过的卷。保留新卷，在新 Compose 项目中使用旧镜像和升级前同版本备份，验证后再切回入口。切换会遗漏备份以后的新增数据。0.6 的恢复工具接受 1 到 5 版可信备份。恢复清除登录、授权、小屏连接、待配对记录、邀请与在线租约，保留名片、绑定和信件。重新配对后，使用相同的地址和原电脑环境访问原会话。
+**回滚**。不要用旧镜像直接打开升级过的卷。保留新卷，在新 Compose 项目中使用旧镜像和升级前同版本备份，验证后再切回入口。切换会遗漏备份以后的新增数据。0.7 的恢复工具接受 1 到 5 版可信备份。恢复清除登录、授权、小屏连接、待配对记录、邀请与在线租约，保留名片、绑定和信件。重新配对后，使用相同的地址和原电脑环境访问原会话。
 
-若同时保留旧镜像和 0.6 的 `agent-desk-team-hub:local`，可以用随机命名的隔离项目演练。将示例标签替换为实际旧标签。
+若同时保留旧镜像和 0.7 的 `agent-desk-team-hub:local`，可以用随机命名的隔离项目演练。将示例标签替换为实际旧标签。
 
 ```sh
 python scripts/upgrade_smoke.py --from-image agent-desk-team-hub:pre-town-03

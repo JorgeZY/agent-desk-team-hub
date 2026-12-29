@@ -95,7 +95,12 @@ export function preview(ctx, config, plan, description) {
   const code = nonce(5)
   const expires = now() + 600
   const dest = path.join(ctx.queue, code + '.json')
-  write(dest, { plan, expires, connection: config.connection }, true)
+  const entry = { plan, expires, connection: config.connection }
+  write(dest, entry, true)
+  // A single current reply per question. Never let an earlier confirmation
+  // publish an edited draft, even if the remote letter version hasn't changed.
+  if (plan.op === 'reply')
+    write(replyPath(ctx, plan.id), { code, digest: hash(JSON.stringify(entry)) })
   return {
     local_preview: true,
     description,
@@ -105,8 +110,48 @@ export function preview(ctx, config, plan, description) {
   }
 }
 
+function replyPath(ctx, id) {
+  check(/^[0-9a-f]{32}$/.test(id), '问题编号无效。')
+  return path.join(ctx.queue, 'latest', id + '.json')
+}
+
+function current(ctx, code, entry) {
+  const ref = read(replyPath(ctx, entry.plan.id))
+  return ref?.code === code && ref.digest === hash(JSON.stringify(entry))
+}
+
+export function latestReply(ctx, config, item) {
+  const ref = read(replyPath(ctx, item.id))
+  if (!ref || !/^[0-9a-f]{10}$/.test(ref.code)) return null
+  const data = read(path.join(ctx.queue, ref.code + '.json'))
+  if (
+    !data || data.connection !== config.connection || data.expires <= now() ||
+    data.plan?.op !== 'reply' || data.plan.id !== item.id ||
+    data.plan.body?.version !== item.version || !current(ctx, ref.code, data)
+  ) return null
+  return { ...ref, ...data }
+}
+
+// If delivery was interrupted, keep the reviewed draft available under the
+// same original deadline. Never replace a newer revision or retry a send.
+export function restoreReply(ctx, config, draft) {
+  const entry = { plan: draft.plan, expires: draft.expires, connection: config.connection }
+  if (draft.expires > now() && current(ctx, draft.code, entry))
+    write(path.join(ctx.queue, draft.code + '.json'), entry, true)
+}
+
 export function prune(ctx) {
   if (!fs.existsSync(ctx.queue)) return
+  const latest = path.join(ctx.queue, 'latest')
+  if (fs.existsSync(latest)) {
+    for (const name of fs.readdirSync(latest)) {
+      if (!/^[a-f0-9]{32}\.json$/.test(name)) continue
+      const file = path.join(latest, name)
+      try {
+        if (fs.statSync(file).mtimeMs < Date.now() - 600000) forget(file)
+      } catch {}
+    }
+  }
   for (const name of fs.readdirSync(ctx.queue)) {
     if (!/^[a-f0-9]{10}\.json(\.[a-f0-9]+\.take)?$/.test(name)) continue
     const file = path.join(ctx.queue, name)
@@ -129,6 +174,7 @@ export function take(ctx, config, code) {
   try {
     const data = read(tmp)
     check(data?.expires > now() && data.connection === config.connection, reason)
+    if (data.plan.op === 'reply') check(current(ctx, code, data), '答复已更新，请确认最新预览。')
     return data.plan
   } finally {
     forget(tmp)

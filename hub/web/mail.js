@@ -192,7 +192,7 @@ function progress(l) {
       ? l.picked_at
         ? '对方已在原会话查看问题。'
         : '等待对方打开问题。'
-      : '回到原会话查看问题并答复。',
+      : '在原会话或已授权的 Agent Desk 处理。',
     replied: sender ? '回到发起委派的会话，查看已发布的答复。' : '答复已发布。',
   }
   const action =

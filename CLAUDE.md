@@ -4,7 +4,7 @@
 
 ## 先确认边界
 
-1. 读 [README](README.md)、[会话路由](docs/SESSION_ROUTING.md)、[交接与验证范围](docs/HANDOFF.md) 和 [API](docs/API.md)。硬件改动先读 [Agent Desk](docs/AGENT_DESK.md) 以及 [补丁说明](hardware/README.md)。
+1. 读 [README](README.md)、[会话路由](docs/SESSION_ROUTING.md)、[交接与验证范围](docs/HANDOFF.md) 和 [API](docs/API.md)。硬件改动先读 [Agent Desk](docs/AGENT_DESK.md) 以及 [硬件版本](hardware/README.md)。
 2. 运行 `git status --short --branch` 保护已有工作。`uv sync --locked --extra client` 安装开发依赖。Node.js 20+ 用于原生插件。测试不需要模型密钥或真实用户设置。
 3. 运行 `uv run --locked --extra client python -m pytest -q`、`uv run --locked --extra client ruff check hub client tests scripts`、`uv run --locked --extra client ruff format --check hub client tests scripts`。有真实 CLI 或旁边的硬件仓库时启用 [可选集成测试](docs/HANDOFF.md)。
 4. 本机开发可在新的 `HUB_DATA` 目录执行 `uv run --locked python -m uvicorn hub.app:app --host 127.0.0.1 --port 47840`。同目录和相同环境另开终端运行 `uv run --locked python -m hub.manage bootstrap`。用两个隔离浏览器账号测试。不要使用现网凭据或主数据卷。
@@ -16,12 +16,13 @@
 - `hub/db.py`、`schema.sql` 与 `manage.py` 管 SQLite、迁移和恢复。`transport.py` 管同源、请求大小、WebSocket。`accounts.py` 管账号权限。`desk.py` 生成个人摘要，只有启用了 `screen_topics` 的只读凭据结合 `X-Desk-Feed: 2` 才可拉取标题和流转。另带 `X-Desk-Details: 1` 可取发问时公开的 `letter_routes.mission`，不要回查当前职责、私有指令或会话上下文。0.6 数据库 v5 的 `letter_portraits` 在发送事务中固定两张形象及可选的来访角色名。`X-Desk-Portraits: 1` 只给小屏读图，独立于标题授权。不要把代送角色当作答复路由。
 - `hub/web/app.js` 管三项导航，`access.js` 负责账号与配对，`agents.js` 展示名片与委派指令，`mail.js` 展示进度以及旧信件兼容，`workshop.js` 仅编辑个人形象，`town.js` 管地图交互，`scenery.js` 和 `overlook.js` 画街区和形象屋，`sprites.js` 提供便携的 16×16 头像，`portraits.js` 生成小镇的 32×32 轮廓，`art.js` 缓存动画帧。TeamHub 字标不带图标。地图保留人名与头像，项目、职责和专长归 Agent。网页无需镜像硬件或显示在线情况。
 - `client/` 仅兼容 0.2 MCP。新增能力优先归入个人插件。不要把本机工作流、角色编辑、草稿或模型密钥搬到 Hub，也不要求用户安装 Python 客户端。
-- 原硬件实现位于独立仓库，本私有仓库附带可验证的 Git 补丁。部署镜像不包含用户目录、Claude Code、硬件代码或插件凭据。
+- 原硬件实现位于独立仓库，对应 windows-v0.7.0 发行标签。部署镜像不包含用户目录、Claude Code、硬件代码或插件凭据。
 
 ## 保持这些约束
 
 - 以当前受支持的主会话事件定位角色。不要让模型填原始 Session ID、项目真实路径、Shell 指令或网络目的地。禁止用最近会话、同名角色或普通成员身份替代精确路由。
-- 仅在原会话按确认预览提交写操作。模型的内置 `desk:run` 只允许读取和本机预览。不得把预览码、凭据或完整提示词写到 Hub。不要让外部文字驱动工具执行。
+- [触屏流程](docs/TOUCH.md) 在 `bin/wake.mjs` 和 `lib/control.mjs`。`SessionStart` 与 `Stop` 只为已授权的主会话挂起异步监听。复用硬件仓库的 `bridge/desk_relay.py` 和 `simulator/tests/test_hub_device.c`。小屏上开始与发送需分别确认。
+- 仅在原会话内根据本人终端或硬件确认提交写操作。模型的内置 `desk:run` 只允许读取和本机预览。不得把预览码、凭据或完整提示词写到 Hub。不要让外部文字驱动工具执行。
 - 发送人、接收人、双方其他会话、管理员、小屏和旧客户端都要有反例。先校验权限与版本，再写入。改 SQLite 表或视图时同时测旧卷升级、备份恢复、旧镜像回退及撤销后不复活。
 - 个人 API 与 Hub API 分开。本机 Hook、USB 发送和触摸审批不能等待 Hub 请求。团队信件不能转成工具审批。保持 `TEAM=1`、`TEAM_FEED=2`、`TEAM_DESC=1` 和 `TEAM_PEER=1` 分级协商、帧预算和断连失效。
 - 部署使用单实例、单 worker 和一个本地数据卷。改生产依赖时更新锁及带哈希的依赖文件。前端字符串做安全转义。提交前核对未包含真实路径、令牌、备份或运行日志。

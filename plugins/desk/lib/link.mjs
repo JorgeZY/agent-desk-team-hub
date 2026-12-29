@@ -195,6 +195,7 @@ export async function personal() {
       screen_live: info.usb?.live === true,
       team_display: info.usb?.team === true,
       question_display: info.usb?.feed === true,
+      desk_control: info.usb?.control === true,
       agent_descriptions: info.usb?.descriptions === true,
       visitor_portraits: info.usb?.portraits === true,
       question_titles: info.team.topics === true,

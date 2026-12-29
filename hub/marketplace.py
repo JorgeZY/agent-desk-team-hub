@@ -1,4 +1,4 @@
-"""A deterministic, code-only copy of our private market for teammates without Git access."""
+"""A deterministic, code-only copy of the plugin marketplace for teammates without Git access."""
 
 from functools import cache
 from io import BytesIO
@@ -11,6 +11,7 @@ SKILLS = (
     "avatar",
     "confirm",
     "connect",
+    "control",
     "delegate",
     "device",
     "discard",
@@ -26,6 +27,8 @@ FILES = (
     "plugins/desk/.claude-plugin/plugin.json",
     "plugins/desk/README.md",
     "plugins/desk/bin/entry.mjs",
+    "plugins/desk/bin/wake.mjs",
+    "plugins/desk/lib/control.mjs",
     "plugins/desk/hooks/hooks.json",
     "plugins/desk/lib/link.mjs",
     "plugins/desk/lib/companions.mjs",

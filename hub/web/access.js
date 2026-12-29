@@ -73,7 +73,7 @@ actions.guide = () =>
    [
      '安装 desk 插件，配对后在项目会话里输入 /desk:agent 和职责。不同角色可以分别绑定不同会话。',
      '在自己的 Claude Code 里用 /desk:find 查找专长，再用 /desk:delegate 说明需求。核对本地预览后，亲自输入确认命令。',
-     '收到问题后，在原会话用 /desk:inbox 确认处理或婉拒。用 /desk:reply 答复。',
+     '在原会话用 /desk:inbox 和 /desk:reply 处理。使用小屏时，输入 /desk:control on 可开启触屏确认。',
    ][i]
  }</p></div></article>`,
    )
@@ -183,13 +183,13 @@ const setupCommands = () => {
   const host = preview ? 'http://127.0.0.1:47830' : location.origin
   return `<ol class="setup-list">
    <li>在 Claude Code 中添加团队插件市场。${setupLine('market', '/plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git')}
-    <details class="offline-market"><summary>没有仓库权限？</summary>
+    <details class="offline-market"><summary>离线安装</summary>
      <p class="small">${preview ? '请在 Hub 主机本地页面或团队 HTTPS 站点下载市场包。' : '<a href="/api/v1/plugin/marketplace.zip" download>下载本地市场包</a>，解压到固定目录。'}将第一条命令中的网址换成解压目录的绝对路径，再按下方步骤安装。</p>
     </details></li>
    <li>安装插件，按提示重新加载。${setupLine('install', '/plugin install desk@agent-desk')}</li>
    <li>${preview ? '当前是局域网预览。请在运行 Hub 的电脑上使用下面的命令。其他电脑需要团队 HTTPS 地址。' : '在自己的电脑上发起配对。'}${setupLine('connectCmd', '/desk:connect ' + host)}</li>
   </ol>
-  <p class="small">需要 Node.js 20 或更高版本。在线安装需要私有仓库读取权限。看不到命令时，运行 /reload-plugins 再试。</p>`
+  <p class="small">需要 Node.js 20 或更高版本。在线安装需要 Git。看不到命令时，运行 /reload-plugins 再试。</p>`
 }
 actions.connect = async () => {
   const tokens = await api('/tokens')
@@ -201,7 +201,7 @@ actions.connect = async () => {
    <form data-form="pair" class="pair-form">
     <label>本机配对码<input name="code" autocomplete="off" autocapitalize="characters" required maxlength="9" placeholder="8 位字母与数字"></label>
     <label class="desk-choice"><input type="checkbox" name="screen"><span><strong>连接我的 Agent Desk</strong><small>在小屏显示待办、送信的同事或 Agent 形象，以及被问的 Agent。</small></span></label>
-    <label class="desk-choice topic-choice" hidden><input type="checkbox" name="topics"><span><strong>显示问题标题和 Agent 介绍</strong><small>小屏显示我收发的问题标题、对方姓名、Agent 名字、公开介绍和进度。正文与答复留在原会话。</small></span></label>
+    <label class="desk-choice topic-choice" hidden><input type="checkbox" name="topics"><span><strong>显示问题标题和 Agent 介绍</strong><small>小屏显示标题、姓名、角色介绍和进度。触屏处理与答复预览需另在原会话开启 /desk:control on。</small></span></label>
     ${hint('只输入自己刚在 Claude Code 里生成的配对码。此电脑将能以你的身份处理团队委派。')}
     <div class="form-actions">${submit('确认配对', 'plug')}</div>
    </form>

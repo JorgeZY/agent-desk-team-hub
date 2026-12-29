@@ -14,6 +14,7 @@ from pydantic import StringConstraints, model_validator
 from . import agents, letters
 from . import models as m
 from .db import EVERYONE, alert, digest, expire, now
+from .desk import FEED_LIMIT
 from .marketplace import archive
 from .security import identify, issue
 
@@ -56,7 +57,19 @@ class Send(m.NewLetter):
         return self
 
 
+Stream = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{16}$")]
+
+
+class Screen(m.Model):
+    stream: Stream
+
+
+class Reply(m.Answer):
+    stream: Stream | None = None
+
+
 class Decision(m.Model):
+    stream: Stream | None = None
     version: m.Version
     action: Literal["accept", "decline", "cancel", "done"]
 
@@ -199,6 +212,59 @@ def routed(db, user, letter, role):
     return row
 
 
+def screen_items(db, user, stream):
+    """Mirror the current incoming six before filtering by route. No question text."""
+    screen = db.execute(
+        """SELECT c.id FROM connections x JOIN credentials c ON c.id=x.credential
+           JOIN screen_topics t ON t.credential=c.id
+           WHERE x.parent=? AND x.scope='screen' AND c.member=? AND c.expires>?""",
+        (user.credential, user.id, now()),
+    ).fetchone()
+    if not screen or digest(screen["id"] + ":feed")[:16] != stream:
+        raise HTTPException(403, "请核对同一插件的设备和详情授权")
+    rows = db.execute(
+        """WITH visible AS (
+             SELECT l.id,l.version,l.state,l.expires,r.agent_id,r.picked_at
+             FROM letters l LEFT JOIN letter_routes r ON r.letter=l.id
+             JOIN history h ON h.letter=l.id AND h.version=l.version
+             WHERE l.recipient=:me AND l.sent IS NOT NULL
+             ORDER BY max(l.updated,coalesce(r.picked_at,0)) DESC,h.rowid DESC LIMIT :limit
+           )
+           SELECT v.* FROM visible v JOIN agents a ON a.id=v.agent_id
+           JOIN plugin_mail p ON p.letter=v.id
+           WHERE a.owner=:me AND a.binding=:route AND NOT a.paused
+             AND v.state IN ('open','accepted') AND v.expires>:at""",
+        {**letters.audience(user), "limit": FEED_LIMIT},
+    )
+    return [
+        {
+            "id": r["id"],
+            "agent": r["agent_id"],
+            "key": digest(stream + r["id"])[:16],
+            "version": r["version"],
+            "stage": "working" if r["picked_at"] else r["state"],
+            "expires": r["expires"],
+        }
+        for r in rows
+    ]
+
+
+@router.post("/plugin/desk")
+def desk(request: Request, body: Screen):
+    with connected(request) as (db, user):
+        return {"items": screen_items(db, user, body.stream)}
+
+
+def require_screen_item(db, user, letter, body):
+    # Recheck inside the same transaction as the write. A previous projection
+    # does not authorize a stale, paused, cancelled, hidden or re-paired row.
+    if body.stream is not None and not any(
+        row["id"] == letter and row["version"] == body.version
+        for row in screen_items(db, user, body.stream)
+    ):
+        raise letters.conflict()
+
+
 @router.get("/plugin/inbox")
 def inbox(request: Request, offset: int = Query(0, ge=0, le=1000000)):
     with connected(request) as (db, user):
@@ -285,14 +351,19 @@ def decide(request: Request, letter: m.ID, body: Decision):
     with connected(request, write=True) as (db, user):
         role = "sender" if body.action in ("cancel", "done") else "recipient"
         row = routed(db, user, letter, role)
-        letters.apply_transition(db, user, row, m.Action(**body.model_dump()))
+        if body.stream is not None:
+            if body.action != "accept":
+                raise HTTPException(403, "设备只能确认开始处理")
+            require_screen_item(db, user, letter, body)
+        letters.apply_transition(db, user, row, m.Action(action=body.action, version=body.version))
         return {"id": letter, "state": letters.FLOW[body.action][2]}
 
 
 @router.post("/plugin/{letter}/reply")
-def reply(request: Request, letter: m.ID, body: m.Answer):
+def reply(request: Request, letter: m.ID, body: Reply):
     with connected(request, write=True) as (db, user):
         row = routed(db, user, letter, "recipient")
+        require_screen_item(db, user, letter, body)
         if not row["picked_at"]:
             raise HTTPException(409, "请先在原会话读取任务")
         draft = letters.save_answer(db, user, row, body)

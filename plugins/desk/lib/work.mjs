@@ -186,7 +186,9 @@ export async function propose(ctx, config, api, input) {
   }
   if (op === 'inbox') {
     const offset = number(input.offset ?? 0, 1000000, 0)
-    return api('plugin/inbox?offset=' + offset)
+    const view = input.view ?? 'pending'
+    check(['pending', 'progress'].includes(view), '请选择待办或进度。')
+    return api('plugin/inbox?offset=' + offset + '&view=' + view)
   }
   if (op === 'status') {
     return api('plugin/' + id(input.letter_id) + '/envelope')

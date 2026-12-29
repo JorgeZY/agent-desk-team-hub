@@ -20,17 +20,26 @@
 
 从登录后的团队 HTTPS 站点或本机回环地址打开「连接插件 → 安装插件和获取配对码 → 离线安装」，下载 `agent-desk-marketplace.zip`。管理员也可以从可信渠道分发同一压缩包。解压到固定目录，确认目录中有 `.claude-plugin/marketplace.json` 和 `plugins/desk/`。第一条命令改为 `/plugin marketplace add <解压目录的绝对路径>`，其余步骤完全一致。升级时将新版市场包解压到同一目录，再更新插件。市场包只含插件代码与清单，没有任何配对信息。
 
-## 从 0.4 或 0.5 升级
+## 升级到 0.9
 
 使用 Git 市场的成员在终端中依次执行以下命令。离线安装的成员先用新版压缩包更新原市场目录。升级前保存正在进行的工作，重启 Claude Code 后在原项目恢复会话。只升级插件无需重新配对。
 
 ```sh
 claude plugin marketplace update agent-desk
-claude plugin update desk@agent-desk
+claude plugin update desk@agent-desk --scope user
 claude plugin list
 ```
 
-列表应显示 `desk@agent-desk` 版本 `0.7.0`。先升级 Hub，再更新插件。旧插件仍能发出带个人形象的问题。指定自己的 Agent 送信需要新版插件。设备同时显示两种形象需要[新版 Bridge 和固件](AGENT_DESK.md)。正常升级无需重新配对。
+列表应显示已启用的用户级 `desk@agent-desk` 0.9.0 或更新版本。先升级 Hub，再更新插件。已有角色、绑定、配对和旧版会话登记继续有效。网页内容隐藏由新版 Hub 实施。旧 Hub 只能提供简化的待办提醒。个人交互继续使用 0.8 Bridge 与 0.7 固件。只用本地状态、审批和答题可跳过下面的小镇配对。
+
+### 旧版 Bridge 自动清理
+
+1. 退出旧 Bridge 并完整替换它的程序目录。保留自己的 Claude 配置和插件主目录。新版不再单独注册 Hooks。
+2. 升级后的 Bridge 在启动和收到新插件的会话开始事件时检查当前用户目录。插件尚未安装、停用、只在个别项目启用、临时加载或文件不完整时，不改旧设置。
+3. 核对通过后自动移除旧 Agent Desk 命令。第三方命令、个人 `statusLine`、权限、其他插件和 Codex 配置保留。原文件在 `settings.json` 同目录备份为 `settings.json.agent-desk-pre-plugin.bak`，已有同名备份时加数字后缀。只有需要迁移时才写文件。备份可能含凭据，请勿上传。
+4. 重启已有 Claude Code 进程。输入 `/hooks` 查看来源，输入 `/desk:device` 核对 `session_mode` 为 `interaction` 且 `user_plugin` 为真。支持触屏审批时 `touch_approvals` 为真。若先换了 Bridge，稍后建立新 Claude 会话或重启 Bridge 都能重新检查。配置被锁定或编辑冲突时先解除占用，再重启 Bridge。
+
+默认不扫描历史或展示逐工具流水。需要本机上下文、会话名和 Token 估算时用 `--claude-history` 启动 Bridge。仅保留团队协作时，可在启动 Claude Code 前设置环境变量 `AGENT_DESK_SESSION=off`。这个开关与原会话的 `/desk:control` 独立。自定义 Bridge 端口时保持 `AGENT_DESK_PORT` 与 Bridge 的 `--port` 一致。
 
 ## 每台电脑首次配对
 
@@ -65,6 +74,8 @@ claude plugin list
 | 查找 | `/desk:find 分页 订单`。也可以在网页名片上复制委派指令并补上任务 |
 | 委派 | `/desk:delegate 请订单小獭给出如何判断末页的例子，24 小时内答复。` |
 | 查看当前会话待办 | `/desk:inbox`。问答页可复制 `/desk:inbox 信封 <ID>` 或 `/desk:inbox 进度 <ID>` |
+| 看我发出和收到的问答 | `/desk:inbox 进度`，按最近变化排序，包含已结束的问题。编号前 8 位与网页对应 |
+| 查看、静音或恢复提醒 | 本人在原会话输入 `/desk:watch status`、`/desk:watch off`、`/desk:watch on` |
 | 确认处理、婉拒 | `/desk:inbox 我来处理 <ID>` 或 `/desk:inbox 婉拒 <ID>` |
 | 取件 | 确认处理后输入 `/desk:inbox <ID>`，首次读取会发出取件回执。发起方也用此命令查收答复 |
 | 准备答复 | `/desk:reply 请回复 <ID>，写明结论、来源版本和待确认项。` |
@@ -77,6 +88,21 @@ claude plugin list
 <img src="assets/delegate.png" alt="项目名片与委派指令" width="320">
 
 开启[触屏处理](TOUCH.md)后，可在 Agent Desk 确认开始。接收方的原会话自动读题、起草，在小屏核对正文与来源后确认发送。委派、创建和编辑角色等操作仍在终端预览确认。
+
+## 原会话提醒
+
+确认创建 Agent、发出委派或接收问题后，插件会登记当前项目的主会话。只写草稿不会登记。发起人不必先创建自己的 Agent。一个会话中的多个 Agent 共用一份监听。旧角色没有登记记录时，回原会话输入 `/desk:agent` 或 `/desk:watch on`。
+
+| 我在做什么 | 何时会收到提醒 |
+| --- | --- |
+| 我问别人 | 收到答复、对方婉拒、过期或对方被停用导致关闭 |
+| 别人问我 | 有问题待确认、对方撤回、问题过期或对方把我的答复标记完成 |
+
+提醒只说数量和状态，例如「1 个提问收到答复」。确认、首次打开等中间步骤可用 `/desk:inbox 进度` 查看。收到提醒后，按需输入 `/desk:inbox`。插件不会自动读题、接受、发布答复或标记完成。网页只展示本人进行中的协作，插件委派的标题、正文和答复均隐藏。旧版信件仍可由参与者主动打开处理。
+
+保持原项目的交互式 Claude Code 会话打开。插件在空闲时约每 12 秒查一次，只在有变化需提醒时通过 [Claude Code 异步 Hook](https://code.claude.com/docs/en/hooks) 唤醒该会话。每次提醒会使用一个模型回合，普通查询不消耗模型调用。多条变化合并提醒。忙时等本轮结束，断网后退避重试。关闭终端后没有常驻进程，在原项目恢复同一会话后会按上次进度继续。单次监听最长约 24 小时，每轮结束会重新登记。非交互式 `claude -p`、SDK 和子代理不会等待通知。
+
+`/desk:watch status` 显示偏好、是否登记及最近一次成功同步的时间戳（按分钟更新）。仅发出问题的会话在收到全部结果后停止查询，下次发出委派会自动登记。静音是本会话的持久偏好，再次发出委派不会重新打开。恢复后只提醒当前待办，不补发静音期间已结束的历史。触屏授权由 `/desk:control` 单独控制。
 
 ## 恢复与迁移
 

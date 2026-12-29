@@ -22,6 +22,7 @@
 !plugins/desk/bin/
 !plugins/desk/bin/entry.mjs
 !plugins/desk/bin/wake.mjs
+!plugins/desk/bin/session.mjs
 !plugins/desk/lib/
 !plugins/desk/lib/*.mjs
 !plugins/desk/skills/

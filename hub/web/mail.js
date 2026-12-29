@@ -49,10 +49,12 @@ const stages = {
   disable: '成员已停用',
 }
 const mine = (l) => l.sender === S.me.id
+const reference = (l) => '#' + l.id.slice(0, 8)
+const participant = (l) => S.me && (l.sender === S.me.id || l.recipient === S.me.id)
 const other = (l) => member(mine(l) ? l.recipient : l.sender)
 const label = (l) => (l.state === 'accepted' && l.picked_at ? '处理中' : states[l.state])
 const tag = (l) => `<span class="state ${l.state}">${label(l)}</span>`
-const boxes = { pending: '待我处理', received: '问我的', sent: '我问的', all: '全部' }
+const boxes = { pending: '待我处理', received: '问我的', sent: '我问的' }
 let offset = 0,
   pageRequest = 0,
   searchTimer
@@ -70,15 +72,15 @@ function row(l) {
       : (mine(l) ? '发给 ' : '来自 ') + [p.name, l.agent_name].filter(Boolean).join(' · ')
   return `<button type="button" data-action="letter" data-id="${l.id}" class="mail-row">
  ${pair ? `<span class="mail-pair" aria-hidden="true">${avatar(visitor(l), 40)}<i></i>${avatar(target(l), 40)}</span>` : avatar(findAgent(l.agent_id)?.avatar || p.avatar, 46)}
- <span class="mail-subject"><strong>${e(l.topic)}</strong><small>${e(route)}<span class="mail-age"> · ${age(Math.max(l.updated, l.picked_at || 0))}</span></small></span>
+ <span class="mail-subject"><strong>${e(route)}</strong><small>${reference(l)}<span class="mail-age"> · ${age(Math.max(l.updated, l.picked_at || 0))}</span></small></span>
  ${tag(l)}${icon('right', 16)}</button>`
 }
 export function mailPage() {
-  main.innerHTML = `<section class="page-heading"><h1>问答</h1></section>
+  main.innerHTML = `<section class="page-heading"><h1>我的问答</h1><span class="small">仅显示未完成的问答</span></section>
  <div class="mail-tools"><nav class="filters" aria-label="筛选问题">${Object.entries(boxes)
    .map(([k, v]) => button('filter', v, '', 'bare', `data-value="${k}"`))
    .join('')}</nav>
- <label class="search">${icon('search')}<input type="search" id="mail-search" aria-label="搜索问题" placeholder="搜索标题、成员或角色"></label></div>
+ <label class="search">${icon('search')}<input type="search" id="mail-search" aria-label="搜索成员或 Agent" placeholder="搜索成员或 Agent" autocomplete="off"></label></div>
  <div id="letters" class="panel"></div><div id="more"></div>`
   offset = 0
   $('#mail-search').maxLength = 60
@@ -93,7 +95,8 @@ export function mailPage() {
 export async function renderMail() {
   const field = $('#mail-search')
   if (!field) return
-  const q = field.value.trim(),
+  const account = S.me.id,
+    q = field.value.trim(),
     seq = ++pageRequest
   const query = new URLSearchParams({ q, limit: pageLength, offset, view: S.filter })
   let result
@@ -103,8 +106,9 @@ export async function renderMail() {
     if (seq === pageRequest) fail(err)
     return
   }
-  if (seq !== pageRequest || !field.isConnected || !S.me) return
+  if (seq !== pageRequest || !field.isConnected || S.me?.id !== account) return
   const found = result.items
+  if (!found.every(participant)) return S.expired()
   if (offset && !found.length) {
     offset = 0
     return renderMail()
@@ -113,7 +117,7 @@ export async function renderMail() {
   updateList(
     '#letters',
     found.map((l) => row(l)).join('') ||
-      `<div class="empty">${studio('chick', 'letter')}<h3>${q ? '没有匹配的问题' : S.filter === 'pending' ? '目前都处理完了' : '还没有问题'}</h3><p>${q ? '试试同事的名字或标题中的关键词。' : '在项目会话中用 /desk:delegate 提问。'}</p>${button('agents', '找 Agent', 'crew', 'soft')}</div>`,
+      `<div class="empty">${studio('chick', 'letter')}<h3>${q ? '没有匹配的问题' : S.filter === 'pending' ? '目前都处理完了' : '没有进行中的问题'}</h3><p>${q ? '试试同事或 Agent 的名字。' : '在项目会话中用 /desk:delegate 提问。'}</p>${button('agents', '找 Agent', 'crew', 'soft')}</div>`,
   )
   updateList(
     '#more',
@@ -140,12 +144,8 @@ actions.older = async () => {
   await renderMail()
   window.scrollTo(0, 0)
 }
-actions.allMail = () => {
-  S.filter = 'all'
-  S.go('mail')
-}
 actions.mail = () => {
-  S.filter = 'all'
+  S.filter = 'pending'
   S.go('mail')
 }
 
@@ -210,7 +210,7 @@ function progress(l) {
    <div><span class="eyebrow">${e(direction)}${courier ? `<span> · ${e(courier)}</span>` : ''}</span>
    <h3>${e(l.agent_name)}</h3>${l.project ? `<small>${e(l.project)}</small>` : ''}</div>
    ${l.mission ? `<p>${e(l.mission)}</p>` : ''}</div>
-   <div class="between"><h3>${e(l.topic)}</h3>${tag(l)}</div>
+   <div class="between"><h3>问题 ${reference(l)}</h3>${tag(l)}</div>
    <div class="timeline">${[
      ['已发出', l.sent],
      ['已确认', l.accepted],
@@ -228,6 +228,8 @@ function progress(l) {
 
 // Only the records created by earlier clients retain their original workflow.
 function view(l, preview = false) {
+  if (!S.me || S.tab !== 'mail') return
+  if (!participant(l)) return S.expired()
   if (l.by_plugin) return progress(l)
   const sender = mine(l),
     p = other(l),
@@ -344,7 +346,11 @@ function view(l, preview = false) {
   actions.editLetter = () => editDraft(l)
   actions.reviseReply = () => view(l)
 }
-actions.letter = async (b) => view(await api('/letters/' + b.dataset.id))
+actions.letter = async (b) => {
+  const account = S.me.id
+  const record = await api('/letters/' + b.dataset.id)
+  if (S.me?.id === account && b.isConnected) view(record)
+}
 forms.reply = async (data, f) => {
   const letter = await api('/letters/' + f.dataset.letter + '/reply', 'PUT', {
     ...data,

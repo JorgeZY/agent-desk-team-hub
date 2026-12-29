@@ -1,7 +1,7 @@
 {
   "name": "desk",
-  "version": "0.7.0",
-  "description": "用当前 Claude Code 会话管理团队角色、处理委派并连接个人 Agent Desk。",
+  "version": "0.9.0",
+  "description": "在 Claude Code 原会话收发团队问题、接收进度提醒，用 Agent Desk 查看状态、审批和答题。",
   "author": {
     "name": "JorgeZY"
   },

@@ -1,4 +1,4 @@
-# TeamHub 0.7 的 HTTP 与数据边界
+# TeamHub 0.9 的 HTTP 与数据边界
 
 API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使用 `GET /healthz`。Hub 是单 worker 的 FastAPI 服务。一个团队使用一个本地 SQLite WAL 卷。API 负责账号、路由、投递与版本一致性，不调用模型、不访问个人文件和串口。WebSocket 只是刷新通知。
 
@@ -6,7 +6,7 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 
 | 调用方 | 如何识别 | 能力 |
 | --- | --- | --- |
-| 网页 | `desk_session` Cookie，7 天、HttpOnly、SameSite=Strict，固定 HTTPS 源加 Secure | 账号、成员、邀请、设备授权。只能看本人参加的插件任务的主题和进度。旧信件沿用旧流程 |
+| 网页 | `desk_session` Cookie，7 天、HttpOnly、SameSite=Strict，固定 HTTPS 源加 Secure | 账号、成员、邀请、设备授权。仅本人参与的插件任务进度和公开角色资料。旧信件沿用旧流程 |
 | Claude Code 插件 | `Authorization: Bearer plug_…`，90 天，项目请求另带 `X-Desk-Session` | 浏览目录、管理当前会话角色、查收信封、按路由投递已确认的操作 |
 | 小屏 Bridge | `Authorization: Bearer screen_…`，独立 90 天授权，关联同一份插件连接 | 仅 `GET /desk`。只能查看本人的待办和另行授权的标题、进度、对方姓名、角色与公开介绍。无法查看问题正文、答复、完整名片或做决定 |
 | 兼容客户端 | `Authorization: Bearer desk_…`，部分旧操作另带会话凭证 | 仅旧协作流程。不能作为插件或小屏使用 |
@@ -72,10 +72,22 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 | `POST /agents` | 需要会话。`name` 长度 1–20，`mission` 长度 1–240，`skills` 1–8 项，每项最多 16 字。`project` 为可选公开别名，最多 32 字。原生插件默认生成独立的随机像素形象，其他客户端省略 `avatar` 时由 Hub 随机选择预设。每人最多 32 个角色 |
 | `PUT /agents/{id}` | 完整公开字段加 `version,paused`。插件角色仅限原会话的插件管理。旧角色从原会话用插件确认更新后保留绑定并升级 |
 | `POST /agents/pulse` | 续约当前路由对应的角色 45 秒，返回 `bound,pending`，有待办时含去重用 `stamp`。不会上传本机快照 |
-| `GET /plugin/inbox?offset=0` | 按路由列出本人的待确认、已确认处理和已收到回复的任务。每页最多 25，返回 `items,more`。确认处理前不含主题与正文 |
+| `GET /plugin/inbox?offset=0&view=pending` | 默认列出当前路由的待确认、已确认处理和已收到回复的任务。可用 `view=progress` 查本会话收发进度和已结束记录。每页最多 25，返回 `items,more`，每条有 `direction=sent/received`。列表无正文，接收方从未确认的信封无标题 |
+| `POST /plugin/watch` | 交互式主会话的只读增量查询。使用独立的每账号每分钟 240 次限额，不消耗写操作额度。需要插件令牌和原会话凭证 |
 | `GET /plugin/{id}/envelope` | 查看版本、对方、角色、状态和允许的动作，无正文。发起人可查进度 |
 
 `agents.binding` 和 `letter_routes.origin` 分别绑定角色和发起方。`plugin_agents`、`plugin_mail` 将两个版本的路由分开。`members.agent` 是历史字段，无法作为委派目标。
+
+### 提醒检查点
+
+首次发送 `{}`，后续提交 `{"cursor":"上次返回值"}`。返回 `{"active":true,"cursor":"…","notices":{"received":1,"answered":2}}`。空通知为 `{}`。`active` 表示仍有可接收新问题的角色、等待处理的问题或等待对方完成的答复。即使 `active=false` 也应先处理最后一批通知。客户端仅处理固定枚举及正整数计数。
+
+| 方向 | 计数字段 |
+| --- | --- |
+| 我问的 | `answered` 收到答复，`declined` 被婉拒，`outgoing_expired` 已过期，`closed` 因成员停用而关闭 |
+| 问我的 | `received` 新问题，`completed` 对方已标记完成，`withdrawn` 已撤回或成员停用，`incoming_expired` 已过期 |
+
+检查点只引用本路由已发出的信件 ID 和版本，不返回全团队顺序号。空信箱从 `"0"` 开始。首次无检查点或备份还原后检查点失效，仅统计仍需查收的新问题与答复。后续查询只统计检查点之后每封信的最新状态，跳过自己刚执行的动作。历史表顺序解决同一秒内的多次变化。没有标题、姓名、项目、内容、来源、真实 Session ID 或会话证明，不写 `picked_at`、不续约、不改变问答版本。权限与手动查询进度相同，既不依赖设备授权，也不受小屏最近 6 条的限制。
 
 ## 确认后的投递
 
@@ -95,7 +107,12 @@ API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使�
 
 `topic` 最多 60 字，`question` 最多 2000 字，`ttl` 1–168 小时，默认 24。确认处理不延长到期时间。已发布答复最长 4000 字，来源 300 字，发布后不随原委派过期。
 
-`GET /letters` 与 `GET /letters/{id}` 兼容网页进度和历史信件。参与双方用浏览器读取的列表和详情可带 `sender_avatar,target_avatar` 及可选 `from_agent`，按送信角色名搜索也仅适用于浏览器。详情附上当时的公开角色介绍 `mission`，已完成的任务另保留 `replied_at` 以同时显示答复与完成时间，无法通过旧的草稿、回复、动作端点操作。参与者的合规插件凭据才可按状态读详情，非参与者即使是管理员也不可见。SQLite 仍保存已发送的正文和答复，具备主机或备份读取权限的运维人员能读到原文。此设计没有端到端加密。
+### 浏览器可见范围
+
+- `GET /letters/pending-count` 只返回浏览器用户的 `self,total`，小镇角标不预取任何问答记录。
+- `GET /letters` 在计数、筛选和分页前先限制为本人参与、尚未结束的问答。兼容参数 `view=all` 也遵守这一限制。网页默认 `pending`，另提供 `received` 与 `sent`。浏览器列表不含标题，搜索成员、角色或项目不能通过标题命中。本人未寄出的旧版草稿仍可按标题找回。
+- `GET /letters/{id}` 仅参与者可见。浏览器不能读取插件委派的标题、正文、草稿、答复或来源。列表与详情可带两张形象和代送角色名，详情保留发信时的公开职责及关键时间。已关闭记录凭 ID 仍可查进度，无法用旧版操作端点修改。管理员没有额外阅读权。0.2 兼容信件仍允许参与者主动打开详情。
+- SQLite 与备份保留已发布的内容。可直接读取数据库或备份的运维人员能读到原文，此设计没有端到端加密。
 
 旧接口 `POST /letters`、`PUT /letters/{id}`、`PUT /letters/{id}/reply` 和 `POST /letters/{id}/actions` 保留给兼容客户端和旧信件。旧资料见 [0.2 契约](https://github.com/JorgeZY/agent-desk-team-hub/blob/acd1d73216b073af4141edd2433feff0a8173441/docs/API.md)。
 

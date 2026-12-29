@@ -42,7 +42,9 @@ def screen_bridge(repo, desk, profiles):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            yield Screen(device, store, server.server_port)
+            screen = Screen(device, store, server.server_port)
+            screen.server = server
+            yield screen
         finally:
             server.shutdown()
             thread.join(timeout=3)

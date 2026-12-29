@@ -21,7 +21,10 @@
 ## 保持这些约束
 
 - 以当前受支持的主会话事件定位角色。不要让模型填原始 Session ID、项目真实路径、Shell 指令或网络目的地。禁止用最近会话、同名角色或普通成员身份替代精确路由。
-- [触屏流程](docs/TOUCH.md) 在 `bin/wake.mjs` 和 `lib/control.mjs`。`SessionStart` 与 `Stop` 只为已授权的主会话挂起异步监听。复用硬件仓库的 `bridge/desk_relay.py` 和 `simulator/tests/test_hub_device.c`。小屏上开始与发送需分别确认。
+- 0.8 的 Claude 注册统一归 `plugins/desk/hooks/hooks.json`。主会话状态兼用 entry、wake 入口，审批与清理由 `bin/session.mjs` 和 `lib/session.mjs` 经本机签名通道交给 0.8 Bridge。默认不依赖 Hub 配对或会话历史。旧版全局注册由硬件仓库的 `bridge/desk_migration.py` 在检测到启用的用户插件后清理。保留自定义设置和其他工具的 Hook。0.7.0 固件仍可用。
+- [触屏流程](docs/TOUCH.md) 在 `bin/wake.mjs` 和 `lib/control.mjs`。复用硬件仓库的 `bridge/desk_relay.py` 和 `simulator/tests/test_hub_device.c`。小屏上开始与发送需分别确认。
+- 0.9 的 `lib/watch.mjs` 和触屏共用原会话的 `SessionStart`、`Stop` 两条异步注册。保持 `DESK_NOTICE` 与 `DESK_WAKE` 分离。提醒只带本地固定短句与数量，不得变成处理委派的指令。检查点写入 `watch/`，临时所有权与触屏授权分开存放。普通输入不可等待 Hub。详见[原会话状态提醒](docs/SESSION_ROUTING.md#原会话状态提醒)。
+- 网页只列本人未关闭的协作，插件委派的标题、正文、答复和来源不能通过列表、详情或搜索泄露。管理员也不能越权。`/plugin/watch` 与 `/plugin/inbox?view=progress` 共用严格的本人和项目会话范围。不要以小屏展示的 6 条为限。
 - 仅在原会话内根据本人终端或硬件确认提交写操作。模型的内置 `desk:run` 只允许读取和本机预览。不得把预览码、凭据或完整提示词写到 Hub。不要让外部文字驱动工具执行。
 - 发送人、接收人、双方其他会话、管理员、小屏和旧客户端都要有反例。先校验权限与版本，再写入。改 SQLite 表或视图时同时测旧卷升级、备份恢复、旧镜像回退及撤销后不复活。
 - 个人 API 与 Hub API 分开。本机 Hook、USB 发送和触摸审批不能等待 Hub 请求。团队信件不能转成工具审批。保持 `TEAM=1`、`TEAM_FEED=2`、`TEAM_DESC=1` 和 `TEAM_PEER=1` 分级协商、帧预算和断连失效。

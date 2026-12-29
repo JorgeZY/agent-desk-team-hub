@@ -1,6 +1,23 @@
-# 0.7 交接与复验
+# 0.9 交接与复验
 
 当前交付包含可自托管的 TeamHub、原生 Claude Code 市场插件和 [Agent Desk 硬件版本](../hardware/README.md)。下一位开发者从 [CLAUDE.md](../CLAUDE.md) 进入。运行侧使用 Python 3.12、SQLite、单 worker。插件侧使用 Node.js 内置模块。0.2 客户端仅为兼容与迁移保留。
+
+## 0.9 个人进度与原会话提醒
+
+Hub 和插件一起升级至 0.9.0。0.8 Bridge 与 0.7 固件继续使用。没有新增数据表、模型工具、Bridge 注册或 USB 字段。网页列表排除已结束记录，标题和内容留在个人工作流。数据库和备份仍含已发布内容。
+
+- [test_watch.py](../tests/test_watch.py) 验证参与者与管理员、标题搜索、收发列表、同账号另一个项目、旧客户端、撤销、批量变更与过期。
+- [test_watch_hooks.py](../tests/test_watch_hooks.py) 用 Node 和本机 Hub 验证旧登记、忙闲交接、静音、恢复、错误退避、去重与提醒回合拒绝读取。同步规则见[会话路由](SESSION_ROUTING.md#原会话状态提醒)。
+- [test_interactive_desk.py](../tests/test_interactive_desk.py) 包含无硬件的双终端提醒，以及静音后只接受触屏唤醒的双项目测试。另见 [test_desk_control.py](../tests/test_desk_control.py) 的触屏优先、状态复查、权限隔离与部分安装用例。缺少 `watch.mjs` 时保留原有触屏能力。合成模型不验证真实模型最终措辞或计费。
+- [compose_smoke.py](../scripts/compose_smoke.py) 额外核对 14 个答复的合并提醒、再次查询去重、浏览器无标题及其他会话为空。镜像必须包含 `lib/watch.mjs` 与 `skills/watch/SKILL.md`。
+
+## 0.8 插件与 Bridge
+
+[升级与迁移](CLAUDE_CODE.md#旧版-bridge-自动清理) 需要 0.8 版 Bridge。0.7 设备固件和 Hub HTTP 协议保持兼容。市场包中包含 `bin/session.mjs` 与 `lib/session.mjs`，在修改后同步检查 [分发白名单](../hub/marketplace.py) 与 Docker 构建上下文。
+
+- `tests/test_session_hooks.py` 检查 13 条注册、无 Hub 本机交互、并行审批、交还终端、批次拒绝及快照隐私。
+- `tests/test_session_cli.py` 安装市场包，验证旧注册清理和备份，用本机模拟模型让实际 Claude CLI 请求写临时文件，分别拒绝和允许。交互式 `AskUserQuestion` 验证见 `tests/test_interactive_desk.py`，使用 ConPTY 和模拟 USB。
+- 在硬件仓库运行 `python -m unittest discover -s bridge` 验证升级时重复、混合、自定义注册、并发编辑、锁、缺失组件，及签名、过期、重复请求和长任务续期。
 
 ## 接手顺序
 
@@ -40,7 +57,7 @@ claude plugin validate .
 claude plugin validate ./plugins/desk
 ```
 
-可选测试需要以下环境。`TEAM_HUB_CLAUDE_BIN` 应为原生可执行文件绝对路径，Windows 使用实际的 `claude.exe`。`TEAM_HUB_DESK_REPO` 指向硬件仓库的 0.7.0 工作副本。`TEAM_HUB_DESK_TOUCH` 可指向 `hub-device-tests` 可执行文件。未设置会跳过相关用例。
+可选测试需要以下环境。`TEAM_HUB_CLAUDE_BIN` 应为原生可执行文件绝对路径，Windows 使用实际的 `claude.exe`。`TEAM_HUB_DESK_REPO` 指向含 0.8 Bridge 的硬件仓库工作副本。`TEAM_HUB_DESK_TOUCH` 可指向 `hub-device-tests` 可执行文件。未设置会跳过相关用例。
 
 在硬件仓库加载构建环境并编译模拟器后，可额外设置 `TEAM_HUB_DESK_SIM` 指向 `agent-buddy-sim` 的绝对路径。此时 `test_visitor_usb_frame` 将真实插件发出的合成委派经 Hub、Bridge 和串口替身交给 LVGL，按网页调色板逐像素检查两行的来访者与目标角色。指定 `TEAM_HUB_DESK_SHOT` 为新的 PPM 输出路径可保存[模拟器画面](assets/desk-visitors.png)。该用例不访问真实串口。
 

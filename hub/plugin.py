@@ -64,6 +64,10 @@ class Screen(m.Model):
     stream: Stream
 
 
+class Watch(m.Model):
+    cursor: Annotated[str, StringConstraints(pattern=r"^(0|[a-f0-9]{32}\.[2-9])$")] | None = None
+
+
 class Reply(m.Answer):
     stream: Stream | None = None
 
@@ -265,25 +269,106 @@ def require_screen_item(db, user, letter, body):
         raise letters.conflict()
 
 
+# Identical membership for manual progress and the unattended listener.
+# A session can send without publishing a role. The addressee must own the
+# actual target role. Other roles of the same member are isolated.
+ROUTED = """l.sent IS NOT NULL AND ((l.sender=:me AND r.origin=:route) OR
+            (l.recipient=:me AND a.owner=:me AND a.binding=:route))"""
+WATCH_MAIL = """FROM letters l JOIN letter_routes r ON r.letter=l.id
+                JOIN agents a ON a.id=r.agent_id JOIN plugin_mail p ON p.letter=l.id"""
+NOTICES = {
+    (False, "open"): "received",
+    (False, "done"): "completed",
+    (False, "cancelled"): "withdrawn",
+    (False, "expired"): "incoming_expired",
+    (True, "replied"): "answered",
+    (True, "declined"): "declined",
+    (True, "cancelled"): "closed",
+    (True, "expired"): "outgoing_expired",
+}
+
+
+@router.post("/plugin/watch")
+def watch(request: Request, body: Watch):
+    """Read metadata in one snapshot. No lease, read receipt or global sequence number."""
+    with request.app.state.store.connect() as db:
+        user = identify(request, db)
+        user.plugin()
+        request.app.state.limiter.check("watch", user.id, 240)
+        params = letters.audience(user)
+        # History rowids order simultaneous changes. Only expose a pointer to
+        # this session's own mail. Resolve old versions even after a later reply.
+        after = 0 if body.cursor == "0" else None
+        if body.cursor and body.cursor != "0":
+            key, version = body.cursor.split(".")
+            row = db.execute(
+                f"""SELECT h.rowid {WATCH_MAIL} JOIN history h ON h.letter=l.id
+                    WHERE {ROUTED} AND l.id=:id AND h.version=:version""",
+                {**params, "id": key, "version": int(version)},
+            ).fetchone()
+            if row:
+                after = row[0]
+        cursor = body.cursor if after is not None else "0"
+        notices = {}
+        # Read only the latest state of each changed letter. A cancellation
+        # that overtook an arrival must not also announce a new question.
+        rows = db.execute(
+            f"""SELECT l.id,l.version,l.state,l.sender=:me AS outgoing,h.actor
+                {WATCH_MAIL} JOIN history h ON h.letter=l.id AND h.version=l.version
+                WHERE {ROUTED} AND h.rowid>:after ORDER BY h.rowid""",
+            {**params, "after": after or 0},
+        )
+        for row in rows:
+            cursor = f"{row['id']}.{row['version']}"
+            if row["actor"] == user.id:
+                continue
+            kind = NOTICES.get((bool(row["outgoing"]), row["state"]))
+            # On first use (or after a database restore) report only actionable
+            # inbox items. Do not replay the entire history of closed questions.
+            if kind and (after is not None or kind in ("received", "answered")):
+                notices[kind] = notices.get(kind, 0) + 1
+        # A sender-only session can retire its listener after delivery. An
+        # available role still needs to hear about its next incoming question.
+        active = db.execute(
+            f"""SELECT 1 FROM agents a JOIN plugin_agents p ON p.agent=a.id
+                WHERE a.owner=:me AND a.binding=:route AND NOT a.paused
+                UNION ALL SELECT 1 {WATCH_MAIL} WHERE {ROUTED} AND
+                (l.state IN ('open','accepted') OR (l.recipient=:me AND l.state='replied'))
+                LIMIT 1""",
+            params,
+        ).fetchone()
+        return {"cursor": cursor, "notices": notices, "active": bool(active)}
+
+
 @router.get("/plugin/inbox")
-def inbox(request: Request, offset: int = Query(0, ge=0, le=1000000)):
+def inbox(
+    request: Request,
+    offset: int = Query(0, ge=0, le=1000000),
+    view: Literal["pending", "progress"] = "pending",
+):
     with connected(request) as (db, user):
+        pending = """((l.recipient=:me AND l.expires>:at AND l.state IN ('accepted','open'))
+                   OR (l.sender=:me AND l.state='replied'))"""
         rows = db.execute(
             f"""SELECT {letters.COLUMNS},m.name AS peer
             {letters.BASE} JOIN members m ON m.id=CASE WHEN l.sender=:me THEN l.recipient ELSE l.sender END
-            JOIN plugin_mail p ON p.letter=l.id WHERE (
-             (l.recipient=:me AND a.owner=:me AND a.binding=:route AND l.expires>:at AND
-               l.state IN ('accepted','open'))
-             OR (l.sender=:me AND r.origin=:route AND l.state='replied'))
-            ORDER BY l.updated DESC, l.rowid DESC LIMIT 26 OFFSET :offset""",
+            JOIN plugin_mail p ON p.letter=l.id JOIN history h ON h.letter=l.id AND h.version=l.version
+            WHERE {ROUTED} AND {pending if view == "pending" else "1"}
+            ORDER BY max(l.updated,coalesce(r.picked_at,0)) DESC, h.rowid DESC LIMIT 26 OFFSET :offset""",
             {**letters.audience(user), "offset": offset},
         ).fetchall()
         items = []
         for row in rows[:25]:
             data = letters.summary(row)
-            if row["state"] == "open":
+            if row["recipient"] == user.id and not row["accepted"]:
                 data.pop("topic")  # No sender-supplied task content before consent.
-            items.append({**data, "peer": row["peer"]})
+            items.append(
+                {
+                    **data,
+                    "peer": row["peer"],
+                    "direction": "sent" if row["sender"] == user.id else "received",
+                }
+            )
         return {"items": items, "more": len(rows) > 25}
 
 
@@ -294,8 +379,7 @@ def envelope(request: Request, letter: m.ID):
             f"""SELECT {letters.COLUMNS},m.name AS peer {letters.BASE}
             JOIN plugin_mail p ON p.letter=l.id
             JOIN members m ON m.id=CASE WHEN l.sender=:me THEN l.recipient ELSE l.sender END
-            WHERE l.id=:id AND ((l.sender=:me AND r.origin=:route)
-              OR (l.recipient=:me AND a.owner=:me AND a.binding=:route AND l.sent IS NOT NULL))""",
+            WHERE l.id=:id AND {ROUTED}""",
             {"id": letter, **letters.audience(user)},
         ).fetchone()
         if not row:
@@ -308,7 +392,7 @@ def envelope(request: Request, letter: m.ID):
             and row[role] == user.id
         ]
         result = letters.summary(row)
-        if row["recipient"] == user.id and row["state"] == "open":
+        if row["recipient"] == user.id and not row["accepted"]:
             result.pop("topic")
         return {**result, "allowed": actions, "peer": row["peer"]}
 

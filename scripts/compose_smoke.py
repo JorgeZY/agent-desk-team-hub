@@ -14,6 +14,7 @@ import socket
 import subprocess
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from io import BytesIO
 from pathlib import Path
@@ -134,6 +135,8 @@ class Instance:
             assert "plugins/desk/bin/wake.mjs" in market.namelist()
             assert "plugins/desk/lib/control.mjs" in market.namelist()
             assert "plugins/desk/skills/control/SKILL.md" in market.namelist()
+            assert "plugins/desk/lib/watch.mjs" in market.namelist()
+            assert "plugins/desk/skills/watch/SKILL.md" in market.namelist()
             assert "plugins/desk/lib/portrait.mjs" in market.namelist()
             asset = first.base.removesuffix("api/v1/") + "assets/companions.js"
             with first.web.open(asset, timeout=8) as js:
@@ -199,13 +202,20 @@ class Instance:
                 return sent["id"]
 
             ids = [send(i) for i in range(14)]
+            before = sender.call("plugin/watch", data={})
+            assert before["active"] and not before["notices"]
+            assert first.call("letters/pending-count")["total"] == 0
 
             def accept(i):
                 peer = people[i]
                 recipient, other = pairs[i + 1]
-                assert peer.call("letters")["items"][0]["id"] == ids[i]
+                summary = peer.call("letters")["items"][0]
+                assert summary["id"] == ids[i] and "topic" not in summary
+                assert peer.call("letters/pending-count")["total"] == 1
+                assert recipient.call("plugin/watch", data={})["notices"] == {"received": 1}
+                assert not other.call("plugin/watch", data={})["notices"]
                 path = "letters/" + ids[i]
-                assert "question" not in peer.call(path)
+                assert not {"topic", "question", "answer"} & peer.call(path).keys()
                 envelope = recipient.call("plugin/inbox")["items"][0]
                 assert envelope["id"] == ids[i] and "topic" not in envelope
                 assert other.call("plugin/inbox")["items"] == []
@@ -228,10 +238,18 @@ class Instance:
                 assert "answer" not in peer.call(path)
 
             list(pool.map(accept, range(14)))
+            after = sender.call("plugin/watch", data={"cursor": before["cursor"]})
+            assert after["notices"] == {"answered": 14}
+            assert not sender.call("plugin/watch", data={"cursor": after["cursor"]})["notices"]
+            assert not pairs[0][1].call("plugin/inbox?view=progress")["items"]
+            assert first.call("letters/pending-count")["total"] == 14
+            query = urllib.parse.urlencode({"q": "资料核对", "view": "all"})
+            assert first.call("letters?" + query)["total"] == 0
             assert sender.call("letters?view=assigned")["total"] == 14
             assert pairs[0][1].call("letters")["total"] == 0
         print(
-            "PASS 15 plugin pairings, 30 agents, isolated sessions and pickup receipts", flush=True
+            "PASS 15 plugin pairings, 30 agents, private progress, receipts and batched notices",
+            flush=True,
         )
         assert sender.desk.call("desk") == first.call("desk")
         assert first.call("desk")["team"]["pending"] == 14

@@ -20,6 +20,7 @@ SKILLS = (
     "inbox",
     "reply",
     "run",
+    "watch",
 )
 # Deliberate allowlist. Never archive a whole checkout, .git, server code, settings or data.
 FILES = (
@@ -28,6 +29,8 @@ FILES = (
     "plugins/desk/README.md",
     "plugins/desk/bin/entry.mjs",
     "plugins/desk/bin/wake.mjs",
+    "plugins/desk/bin/session.mjs",
+    "plugins/desk/lib/session.mjs",
     "plugins/desk/lib/control.mjs",
     "plugins/desk/hooks/hooks.json",
     "plugins/desk/lib/link.mjs",
@@ -35,6 +38,7 @@ FILES = (
     "plugins/desk/lib/local.mjs",
     "plugins/desk/lib/portrait.mjs",
     "plugins/desk/lib/work.mjs",
+    "plugins/desk/lib/watch.mjs",
     *(f"plugins/desk/skills/{skill}/SKILL.md" for skill in SKILLS),
 )
 

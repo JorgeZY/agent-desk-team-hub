@@ -55,6 +55,12 @@ def inbox(
         return letters.inbox(db, identify(request, db), offset, limit, view, q)
 
 
+@router.get("/letters/pending-count")
+def pending_count(request: Request):
+    with request.app.state.store.connect() as db:
+        return letters.pending_count(db, identify(request, db))
+
+
 @router.get("/letters/{letter}")
 def detail(request: Request, letter: m.ID):
     with request.app.state.store.connect() as db:
@@ -151,7 +157,7 @@ async def lifespan(app):
 def create_app(folder=None, origin=None):
     app = FastAPI(
         title="TeamHub",
-        version="0.7.0",
+        version="0.9.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,

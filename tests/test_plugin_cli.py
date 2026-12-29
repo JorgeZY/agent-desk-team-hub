@@ -118,6 +118,10 @@ def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  
         "pair/approve", json={"code": p["pairing_code"], "with_desk": True, "with_topics": True}
     ).is_success
     assert invoke("/desk:connect", sid, True)["paired"]
+    assert not invoke("/desk:watch off", sid, True)["enabled"]
+    assert not invoke("/desk:watch status", sid, True)["enabled"]
+    assert invoke("/desk:watch on", sid, True)["enabled"]
+    assert not invoke("/desk:inbox 进度", sid, True)["items"]
     assert invoke("/desk:control on", sid, True)["enabled"]
     assert not invoke("/desk:control status", str(uuid.uuid4()))["enabled"]
     assert not invoke("/desk:control off", sid, True)["enabled"]

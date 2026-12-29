@@ -62,13 +62,13 @@ def lookup(db, user: Principal, letter: str):
     return row
 
 
-def summary(row, *, portraits=False):
+def summary(row, *, browser=False):
     return {
         "by_plugin": bool(row["by_plugin"]),
         **(
             {k: row[k] for k in ("sender_avatar", "from_agent", "target_avatar") if row[k]}
-            if portraits
-            else {}
+            if browser
+            else {"topic": row["topic"]}
         ),
         **{
             k: row[k]
@@ -81,7 +81,6 @@ def summary(row, *, portraits=False):
                 "agent_version",
                 "picked_at",
                 "project",
-                "topic",
                 "state",
                 "version",
                 "created",
@@ -95,12 +94,24 @@ def summary(row, *, portraits=False):
     }
 
 
+PENDING = """((sender=:me AND state IN ('draft','replied')) OR
+              (recipient=:me AND state IN ('open','accepted')))"""
+
+
+def pending_count(db, user: Principal):
+    # The town header needs a badge, never the most recent envelope.
+    user.human()
+    total = db.execute(
+        f"SELECT count(*) {BASE} WHERE {VISIBLE} AND {PENDING}", audience(user)
+    ).fetchone()[0]
+    return {"self": user.id, "total": total}
+
+
 def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
     # Visibility applies before counting, searching or paging, including MCP requests.
     filters = {
         "all": "1",
-        "pending": """((sender=:me AND state IN ('draft','replied')) OR
-                       (recipient=:me AND state IN ('open','accepted')))""",
+        "pending": PENDING,
         "received": "recipient=:me",
         "sent": "sender=:me AND sent IS NOT NULL",
         "drafts": "sender=:me AND state='draft'",
@@ -111,11 +122,16 @@ def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
     }
     if view == "assigned":
         user.bound()
+    # Browser lists are a progress board. Exclude closed mail before counting
+    # and never let a search or a page boundary reveal a hidden subject.
+    # An author's own unsent legacy drafts are still searchable for editing.
     where = f"""{BASE} JOIN members m ON
              m.id=CASE WHEN l.sender=:me THEN l.recipient ELSE l.sender END
              WHERE {VISIBLE}
              AND ({filters[view]})
-             AND (:q='' OR instr(lower(l.topic),lower(:q))>0
+             AND (NOT :browser OR l.state IN ('draft','open','accepted','replied'))
+             AND (:q='' OR ((NOT :browser OR l.state='draft')
+                   AND instr(lower(l.topic),lower(:q))>0)
                    OR instr(lower(r.agent_name),lower(:q))>0 OR instr(lower(r.project),lower(:q))>0
                    OR (:browser AND instr(lower(pic.from_agent),lower(:q))>0)
                    OR instr(lower(m.name),lower(:q))>0 OR instr(lower(m.agent),lower(:q))>0)"""
@@ -134,7 +150,7 @@ def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
         params,
     ).fetchall()
     return {
-        "items": [summary(r, portraits=user.kind == "browser") for r in rows],
+        "items": [summary(r, browser=user.kind == "browser") for r in rows],
         "more": offset + len(rows) < total,
         "total": total,
     }
@@ -144,7 +160,7 @@ def detail(db, user: Principal, row):
     if "agent_id" not in row.keys():  # noqa: SIM118 - sqlite3.Row iterates values
         row = lookup(db, user, row["id"])
     if row["by_plugin"] and user.kind == "browser":
-        record = summary(row, portraits=True)
+        record = summary(row, browser=True)
         # Only the two participants see the original public role description.
         # Never resolve this against the current card or return private content.
         record["mission"] = row["mission"]

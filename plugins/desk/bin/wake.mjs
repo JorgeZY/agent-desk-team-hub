@@ -1,9 +1,10 @@
-// An opt-in idle listener, owned by this exact Claude Code process. Exit 2 is
-// the only way to wake the model. No terminal injection, --resume or child CLI.
+// One idle listener per original Claude process. Notices never authorize work.
+// Only an explicit hardware confirmation can produce a DESK_WAKE instruction.
 import fs from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { arm, exchange, token } from '../lib/control.mjs'
 import { client } from '../lib/link.mjs'
+import { report } from '../lib/session.mjs'
 import {
   check,
   configPath,
@@ -37,9 +38,10 @@ function wake(id) {
   process.exitCode = 2
 }
 
-async function serve(ctx, config, listener) {
+async function serve(ctx, config, listener, session, notifications) {
   const api = client(config, ctx)
   const { owner, active, busy } = listener
+  const watch = notifications?.observer(ctx, api, listener.device)
   let stream = ''
   let epoch = ''
   let shown = ''
@@ -49,6 +51,20 @@ async function serve(ctx, config, listener) {
   let offers = []
   let review
   const until = now() + 86390
+
+  function notify() {
+    // Always handle a physical event first. Never displace a local review.
+    if (!watch || !active() || busy() || review) return false
+    const message = watch.tick()
+    if (!message) return !listener.device && watch.finished
+    listener.notice()
+    process.stderr.write(
+      'DESK_NOTICE 仅向本人显示下面这条进度提醒，然后停下。不要调用工具、读取内容、确认、答复或发送。\n' +
+      'TeamHub · ' + message + '。可输入 /desk:inbox 查收，或 /desk:inbox 进度 查看状态。\n',
+    )
+    process.exitCode = 2
+    return true
+  }
 
   async function routes() {
     const data = await api('plugin/desk', { stream }, 'POST', 2700)
@@ -124,7 +140,11 @@ async function serve(ctx, config, listener) {
         }
         check(active() && !busy(), '会话已变更')
         await receipt(event.ticket, 'started')
-        if (active() && !busy()) wake(item.id)
+        // asyncRewake can start a turn without a keyboard UserPromptSubmit.
+        if (active() && !busy()) {
+          void report({ ...session, hook_event_name: 'UserPromptSubmit' }, Date.now() * 1000)
+          wake(item.id)
+        }
         return true
       }
       check(draft && view.action === 'review', '无有效预览')
@@ -163,6 +183,11 @@ async function serve(ctx, config, listener) {
   }
 
   while (now() < until && active()) {
+    if (!listener.device) {
+      if (notify()) return
+      await sleep(500)
+      continue
+    }
     try {
       offers = items.filter((item) => item.expires > now()).map(offer)
       if (review && !offers.some((o) => o.view.ticket === review.ticket)) review = undefined
@@ -180,6 +205,7 @@ async function serve(ctx, config, listener) {
       }
       shown = state.review || ''
       if (review?.send !== shown) review = undefined
+      if (notify()) return
       const next = marker.test(state.stream) && token.test(state.epoch) ? state.stream : ''
       if (state.epoch !== epoch) {
         epoch = state.epoch || ''
@@ -216,6 +242,7 @@ async function serve(ctx, config, listener) {
       offers = []
       review = undefined
       refresh = 0
+      if (notify()) return
       await sleep(2500)
     }
   }
@@ -230,11 +257,17 @@ try {
     !event.agent_type &&
     ['SessionStart', 'Stop'].includes(event.hook_event_name)
   ) {
+    void report(event)
     const config = read(configPath)
     if (config) {
       const ctx = principal(event, config)
-      const listener = arm(ctx, config, event.hook_event_name)
-      if (listener) await serve(ctx, config, listener)
+      // Keep device handling available during a partial 0.8 -> 0.9 update.
+      const notifications = await import('../lib/watch.mjs').catch(() => null)
+      const listener = arm(ctx, config, event.hook_event_name, notifications?.watching(ctx))
+      if (listener) {
+        const session = { session_id: event.session_id, cwd: event.cwd }
+        await serve(ctx, config, listener, session, notifications)
+      }
     }
   }
 } catch {

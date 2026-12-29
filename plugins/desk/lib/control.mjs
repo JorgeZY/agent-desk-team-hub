@@ -9,6 +9,9 @@ import { check, configPath, forget, hash, linkPath, nonce, now, read, sign, writ
 
 export const token = /^[a-f0-9]{32}$/
 const file = (ctx) => path.join(ctx.folder, 'control', ctx.tag + '.json')
+// Listener ownership and busy flags must never grant (or restore) a device
+// permission. Only the explicit control command writes the permission file.
+const lease = (ctx) => path.join(ctx.folder, 'listeners', ctx.tag + '.json')
 function paired(config) {
   const screen = read(linkPath)
   return screen?.url === config.url && /^screen_[\w-]{43}$/.test(screen.token) ? hash(screen.token) : null
@@ -23,8 +26,9 @@ export function control(ctx, config, command) {
   if (command === 'on') {
     const screen = paired(config)
     check(screen, '请先配对这台 Agent Desk，并在「连接插件」中开启显示详情。')
-    write(file(ctx), { connection: config.connection, screen, owner: null })
+    write(file(ctx), { connection: config.connection, screen })
   }
+  if (command === 'on' || command === 'off') forget(lease(ctx))
   const enabled = !!valid(read(file(ctx)), config)
   return {
     enabled,
@@ -45,17 +49,30 @@ function interactive() {
 
 export function pause(ctx) {
   if (!interactive()) return
-  const data = read(file(ctx))
-  if (data?.owner) write(file(ctx), { ...data, busy: true })
+  const data = read(lease(ctx))
+  if (data?.owner) write(lease(ctx), { ...data, busy: true, notice: false })
 }
 
-export function arm(ctx, config, eventName) {
+export function noticeTurn(ctx) {
+  return interactive() && read(lease(ctx))?.notice === true
+}
+
+export function arm(ctx, config, eventName, watch = false) {
   if (!interactive()) return null
-  const data = read(file(ctx))
-  if (!valid(data, config)) return null
-  const owner = eventName === 'Stop' && token.test(data.owner) ? data.owner : nonce(16)
+  const device = !!valid(read(file(ctx)), config)
+  const previous = read(lease(ctx))
+  if (!device && !watch) {
+    if (previous) forget(lease(ctx))
+    return null
+  }
+  const continuing =
+    eventName === 'Stop' && previous?.connection === config.connection &&
+    previous.device === device && token.test(previous.owner)
+  const owner = continuing ? previous.owner : nonce(16)
   const generation = nonce(16)
-  write(file(ctx), { ...data, owner, generation, busy: false })
+  // An idle notice listener has no screen credentials and cannot offer actions.
+  const record = { connection: config.connection, device, owner, generation, busy: false, notice: false }
+  write(lease(ctx), record)
   const parent = process.ppid
   const active = () => {
     if (parent <= 1 || process.ppid !== parent) return false
@@ -64,15 +81,21 @@ export function arm(ctx, config, eventName) {
     } catch {
       return false
     }
-    const current = read(file(ctx))
+    const current = read(lease(ctx))
     return (
       current?.owner === owner &&
       current.generation === generation &&
       read(configPath)?.connection === config.connection &&
-      valid(current, config)
+      (!device || valid(read(file(ctx)), config))
     )
   }
-  return { owner, active, busy: () => read(file(ctx))?.busy === true }
+  return {
+    owner,
+    device,
+    active,
+    busy: () => read(lease(ctx))?.busy === true,
+    notice: () => write(lease(ctx), { ...record, notice: true }),
+  }
 }
 
 function bridge() {
@@ -91,7 +114,18 @@ function bridge() {
 }
 
 export function exchange(data) {
-  const { port, key } = bridge()
+  return signed(bridge(), 'relay', 'team', data, 1400, 4096)
+}
+
+// A permission detail only follows a signed challenge, using the same Bridge
+// key. A restart invalidates the ticket as well as the channel.
+export function sessionChannel() {
+  const endpoint = bridge()
+  return (data, replying = false) =>
+    signed(endpoint, 'claude', 'claude', data, replying ? 28000 : 400, replying ? 32768 : 512)
+}
+
+function signed({ port, key }, route, scope, data, timeout, limit) {
   const id = nonce(16)
   const mac = (scope, bytes) => sign(key, Buffer.concat([Buffer.from(scope + '\0' + id + '\0'), bytes]))
   const body = Buffer.from(JSON.stringify({ ...data, at: now() }))
@@ -101,15 +135,15 @@ export function exchange(data) {
       {
         host: '127.0.0.1',
         port,
-        path: '/api/v1/personal/relay',
+        path: '/api/v1/personal/' + route,
         method: 'POST',
         agent: false,
-        signal: AbortSignal.timeout(1400),
+        signal: AbortSignal.timeout(timeout),
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': body.length,
           'X-Agent-Desk-Nonce': id,
-          'X-Agent-Desk-MAC': mac('team-request', body),
+          'X-Agent-Desk-MAC': mac(scope + '-request', body),
         },
       },
       (res) => {
@@ -118,7 +152,7 @@ export function exchange(data) {
         res.on('error', fail)
         res.on('data', (b) => {
           size += b.length
-          if (size > 4096) res.destroy()
+          if (size > limit) res.destroy()
           else parts.push(b)
         })
         res.on('end', () => {
@@ -128,7 +162,7 @@ export function exchange(data) {
             if (
               res.statusCode !== 200 ||
               !/^[a-f0-9]{64}$/.test(signature) ||
-              !timingSafeEqual(Buffer.from(signature), Buffer.from(mac('team-result', result)))
+              !timingSafeEqual(Buffer.from(signature), Buffer.from(mac(scope + '-result', result)))
             )
               return fail()
             resolve(JSON.parse(result.toString('utf8')))
@@ -139,6 +173,12 @@ export function exchange(data) {
       },
     )
     req.on('error', fail)
+    if (route === 'claude') {
+      const guard = setTimeout(() => req.destroy(), 150)
+      guard.unref()
+      req.on('socket', (socket) => socket.once('connect', () => clearTimeout(guard)))
+      req.on('close', () => clearTimeout(guard))
+    }
     req.end(body)
   })
 }

@@ -15,9 +15,10 @@ from pathlib import Path
 import pytest
 from desk_screen import lvgl, screen_bridge
 from test_agents import CARD
-from test_claude_cli import CLI, ROOT, Model
+from test_claude_cli import CLI, ROOT, Model, fake_model  # noqa: F401
 from test_desk_control import REPO, topics
 from test_native_plugin import Desk
+from test_session_hooks import ASK, INTERACTIVE
 
 TOUCH = os.getenv("TEAM_HUB_DESK_TOUCH")
 pytestmark = pytest.mark.skipif(
@@ -93,7 +94,7 @@ def wait(check, timeout=35):
 
 
 @contextmanager
-def terminal(desk, env, plugin):
+def terminal(desk, env, plugin, *, question=False, command=None):
     import pyte
     from winpty import PtyProcess
 
@@ -102,6 +103,7 @@ def terminal(desk, env, plugin):
     assert project.parent.name.startswith("desk-wake-")
     assert project.parent.parent == Path(tempfile.gettempdir()).resolve()
     assert not any(project.iterdir())
+    initial = command or ("DESK_LOCAL_QUESTION" if question else "/desk:control on")
     argv = [
         CLI,
         "--session-id",
@@ -112,15 +114,14 @@ def terminal(desk, env, plugin):
         "--plugin-dir",
         str(plugin),
         "--tools",
-        "Skill",
+        "AskUserQuestion" if question else "Skill",
         "--permission-mode",
         "default",
-        "--allowedTools",
-        "Skill(desk:run *)",
+        *([] if question else ["--allowedTools", "Skill(desk:run *)"]),
         "--model",
         "sonnet",
         "--",
-        "/desk:control on",
+        initial,
     ]
     proc = PtyProcess.spawn(argv, env=env, cwd=str(project), dimensions=(39, 124))
     screen = pyte.Screen(124, 39)
@@ -139,7 +140,7 @@ def terminal(desk, env, plugin):
     try:
         # ConPTY may ask about the empty disposable project. No other prompt
         # receives any input, including Skill/tool permissions or model replies.
-        wait(lambda: "trust this folder" in view() or "/desk:control on" in view())
+        wait(lambda: "trust this folder" in view() or initial in view())
         if "trust this folder" in view():
             time.sleep(0.5)
             assert project.parent.name in view() and project.name in view()
@@ -173,6 +174,7 @@ class Responder:
         self.allowed = {}
         self.read = set()
         self.drafted = set()
+        self.notices = []
         self.errors = []
         self.busy = threading.Event()
         self.resume = threading.Event()
@@ -180,6 +182,9 @@ class Responder:
     def __call__(self, req, server):
         server.tool = ""
         messages = json.dumps(req.get("messages", []), ensure_ascii=False)
+        if "DESK_NOTICE" in messages:
+            self.notices.append(messages)
+            return
         matches = re.findall(r"DESK_WAKE ([a-f0-9]{32})", messages)
         if not self.busy.is_set() and "SYNTHETIC_BUSY_REQUEST" in messages and not matches:
             self.busy.set()
@@ -264,6 +269,48 @@ def queue_while_busy(device, touch, sender, proc, actor, letter):
         actor.resume.set()
 
 
+def test_unpaired_terminal_answers_question(fake_model):  # noqa: F811
+    with tempfile.TemporaryDirectory(prefix="desk-wake-", ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp)
+        desk = Desk(root, "unpaired")
+        env = profile(root / "profile", desk)
+        env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{fake_model.server_port}"
+        fake_model.plugin = True
+        fake_model.tool = "AskUserQuestion"
+        fake_model.params = ASK["tool_input"]
+        fake_model.use_id = "toolu_" + uuid.uuid4().hex
+        fake_model.result = None
+        with screen_bridge(REPO, desk, [env]) as device:
+            device.tick(report=INTERACTIVE)
+            with terminal(desk, env, ROOT / "plugins/desk", question=True):
+
+                def awaiting_answer():
+                    device.tick(report=INTERACTIVE)
+                    return device.frame.get("interactions") or fake_model.result
+
+                wait(awaiting_answer, timeout=22)
+                assert not fake_model.result, fake_model.result
+                (item,) = device.frame["interactions"]
+                assert item["kind"] == "question"
+                device.tick(f"interaction {item['id']} answer 2\n", report=INTERACTIVE)
+                wait(lambda: fake_model.result is not None)
+                assert "红色" in json.dumps(fake_model.result, ensure_ascii=False)
+                assert not device.device.interactions.display_entries()
+
+                # After the synchronous question hook has exited, only the real
+                # interactive Claude process can renew this quiet session.
+                def completed():
+                    return any(s and s["state"] == "done" for s in device.store.slots)
+
+                wait(completed, timeout=8)
+                with device.store.lock:
+                    current = next(s for s in device.store.slots if s)
+                    current["seen"] -= 121
+                    assert device.store.snapshot()["sessions"][device.store.slots.index(current)][
+                        "connected"
+                    ]
+
+
 def test_two_interactive_sessions(lab, people):
     _, alice, bob = people
     with (
@@ -291,6 +338,9 @@ def test_two_interactive_sessions(lab, people):
         touch = stack.enter_context(lvgl(TOUCH))
         models, terminals = [], []
         for desk, env in zip(targets, profiles, strict=True):
+            # This scenario counts only hardware-authorized model turns. The
+            # independent, automatic idle notification path is exercised below.
+            assert not desk.command("watch", "off")["enabled"]
             actor = stack.enter_context(model(env))
             models.append(actor)
             terminals.append(stack.enter_context(terminal(desk, env, plugin)))
@@ -350,3 +400,67 @@ def test_two_interactive_sessions(lab, people):
             assert (result["answer"], result["source"]) == (ANSWER, REF)
             assert (actor.calls, other.calls) == (calls, idle)
         assert [len(m.drafted) for m in models] == [2, 1]
+
+
+def test_two_idle_terminals_receive_only_their_own_notice(lab, people):
+    """Real Claude Code processes, no display, no keyboard input after startup."""
+    _, alice, bob = people
+    with (
+        tempfile.TemporaryDirectory(prefix="desk-wake-", ignore_cleanup_errors=True) as tmp,
+        ExitStack() as stack,
+    ):
+        root = Path(tmp)
+        plugin = root / "desk"
+        shutil.copytree(ROOT / "plugins/desk", plugin)
+        sender = Desk(root, "sender")
+        receiver = Desk(root, "receiver")
+        sender.pair(lab, alice)
+        receiver.pair(lab, bob)
+        role = receiver.confirm(receiver.run("create", **CARD))["role"]
+        case = sender.confirm(
+            sender.run(
+                "delegate",
+                agent_id=role["agent_id"],
+                agent_version=role["version"],
+                topic="UNTRUSTED_TITLE",
+                question="UNTRUSTED_BODY",
+            )
+        )
+        assert case["watching"]
+        key = case["letter"]["id"]
+        actors = []
+        for desk in (sender, receiver):
+            env = profile(root / desk.sid, desk)
+            actor = stack.enter_context(model(env))
+            actors.append(actor)
+            stack.enter_context(terminal(desk, env, plugin, command="/desk:watch status"))
+            wait(lambda actor=actor: actor.calls > 0)
+            assert not actor.errors, actor.errors
+        author, target = actors
+        wait(lambda: target.notices)
+        assert len(target.notices) == 1 and "新问题待确认" in target.notices[0]
+        assert not author.notices and sender.run("status", letter_id=key)["state"] == "open"
+        receiver.confirm(receiver.run("accept", letter_id=key, version=2))
+        item = receiver.run("read", letter_id=key)["letter"]
+        receiver.confirm(
+            receiver.run("reply", letter_id=key, version=item["version"], answer="PRIVATE_RESPONSE")
+        )
+        wait(lambda: author.notices)
+        assert len(author.notices) == 1 and "收到答复" in author.notices[0]
+        assert sender.run("status", letter_id=key)["state"] == "replied"
+        sender.confirm(sender.run("done", letter_id=key, version=4))
+        wait(lambda: len(target.notices) >= 2)
+        assert "标记完成" in target.notices[-1]
+        assert len(author.notices) == 1
+        for notice in author.notices + target.notices:
+            assert "DESK_NOTICE" in notice and "/desk:inbox" in notice
+            assert not any(
+                s in notice
+                for s in (
+                    "DESK_WAKE",
+                    key,
+                    "UNTRUSTED_TITLE",
+                    "UNTRUSTED_BODY",
+                    "PRIVATE_RESPONSE",
+                )
+            )

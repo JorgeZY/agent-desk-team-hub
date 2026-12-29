@@ -1,6 +1,6 @@
 # Agent Desk 个人 API 与 USB 小屏
 
-[硬件源码和构建步骤](../hardware/README.md) 对应 JC4827W543C 的 480×272 LVGL 共用界面。硬件仓库版本为 `windows-v0.7.0`。旧版摘要、角色及来访头像的协议保留，触屏处理另行协商 `TEAM_OPS=1`。
+[硬件源码和构建步骤](../hardware/README.md) 对应 JC4827W543C 的 480×272 LVGL 共用界面。0.9 插件与 0.8 Bridge 兼容 `windows-v0.7.0` 设备固件。旧版摘要、角色及来访头像的协议保留，触屏处理另行协商 `TEAM_OPS=1`。
 
 ![模拟器原始分辨率的设置](assets/desk-settings.png)
 ![模拟器原始分辨率的 Agent 代送详情](assets/desk-lvgl.png)
@@ -8,6 +8,8 @@
 [带声音效与触控演示，约 18 秒](assets/agent-desk-questions.mp4) · [静态六帧](assets/desk-flow.png)
 
 ## 在原会话生成答复
+
+[原会话进度提醒](CLAUDE_CODE.md#原会话提醒) 由插件直接查询 Hub。`/desk:watch off` 可静音会话提醒，硬件音效、动画和触摸确认不受影响。`/desk:control on` 授权的是小屏操作。两种功能共用监听进程，权限和消息类型分开。
 
 [完整配置和操作](TOUCH.md) · [触屏流程截图](assets/desk-review.png)
 
@@ -25,7 +27,7 @@
 
 1. 按[插件说明](CLAUDE_CODE.md)在「小镇设置 → 连接插件」配对，勾选「连接我的 Agent Desk」与「显示问题标题和 Agent 介绍」。已有设备可在同页点「显示详情」。共用工位可随时「隐藏详情」，下一次同步生效。
 2. 安装这版 Bridge 并接入对应固件。设备打开「设置 → 问答」。未开启详情时保留最多三张待办摘要。设置上的数字表示需要本人处理的总数，两个列表的数字表示本次可见的记录数。
-3. 每个方向按变更时间保留最近 6 条已发问题，每页 3 条。点箭头或滑动切页。历史记录在网页「问答」中查找。
+3. 每个方向按变更时间保留最近 6 条已发问题，每页 3 条。点箭头或滑动切页。网页只列本人未结束的记录。在原会话用 `/desk:inbox 进度` 查询历史。
 
 | 入口 | 详情顶部 | Agent 名片 | 问题与进度 |
 | --- | --- | --- | --- |
@@ -37,7 +39,7 @@
 
 ![两次委派通过 Bridge 串口替身送入 LVGL，第一条为小林的自定义机器人，第二条由研究员松果送信](assets/desk-visitors.png)
 
-名片保留提问时的角色名与公开职责。出现箭头时，点名片可翻页查看完整介绍。「返回」回到刚才的问题。网页示例见[问我的](assets/question-in.png)和[我问的](assets/question.png)。问题区显示最长 60 字的标题，下面标明进度。让插件在标题中写清实际问题，敏感材料与详细背景留在正文中。
+名片保留提问时的角色名与公开职责。出现箭头时，点名片可翻页查看完整介绍。「返回」回到刚才的问题。[网页列表](assets/mail-visitors.png)和[进度页](assets/question.png)隐藏问题标题。获得详情授权的小屏可显示最长 60 字的标题，下面标明进度。让插件在标题中写清实际问题，敏感材料与详细背景留在正文中。
 4. 「待确认 → 已确认 → 处理中 → 已答复 → 已完成」分别对应发出、接受处理、在绑定会话首次读取、发布答复、发起方确认。已婉拒、已撤回与已过期单独显示。不用触屏时回原项目会话用 `/desk:inbox` 选择「我来处理」或「婉拒」。触屏开始与发送独立于 Claude 工具审批。
 
 ## 默认只读路径
@@ -53,13 +55,15 @@
 - 一台电脑共用一个用户级 Bridge。每个项目会话拥有自己的角色和委派权限。一个人的角色可共享一台小屏，待办按账号聚合。
 - 插件配对时本人可选小屏。插件把独立授权写到 `~/.agent-desk/desk-link.json`，Bridge 在后台读取。配置了 `TEAM_HUB_HOME` 时双方应使用同一目录。设备没有 Wi-Fi 凭据或团队令牌。
 - 在插件中输入 `/desk:device`，只查询 `http://127.0.0.1:47824/api/v1/personal`。自定义端口使用 `AGENT_DESK_PORT`。Bridge 沿用 Host 和浏览器来源检查，信任本机进程。不要把此端口、`/status` 或原始快照暴露到网络。
-- Windows 使用 v0.7.0 `AgentDeskBridge.exe --no-codex-auto --serial-port COM3`，把串口换为实际设备。只验证个人 API 可以省略串口参数。要使用原有本机 Claude 会话监控与工具权限交互，再按需单独安装 `--install-claude-hooks`，重启 Claude Code。只看团队待办无需额外安装状态 Hook。
+- Windows 使用 0.8 版 `AgentDeskBridge.exe --serial-port COM3`，串口换成实际设备。只验证个人 API 可省略串口参数。按[升级步骤](CLAUDE_CODE.md#旧版-bridge-自动清理)使用同版本用户级插件。无需另装 Claude 全局 Hooks。
 
 个人 API 返回如下。
 
 ```json
-{"v":1,"claude":{"online":2,"waiting":1},"usb":{"live":true,"team":true,"feed":true,"descriptions":true,"portraits":true,"control":true},"team":{"state":"ready","pending":3,"topics":true}}
+{"v":1,"claude":{"online":2,"waiting":1,"mode":"interaction","history":false,"user_plugin":true},"usb":{"live":true,"team":true,"feed":true,"descriptions":true,"portraits":true,"control":true,"interaction":true},"team":{"state":"ready","pending":3,"topics":true}}
 ```
+
+`claude.mode`、`claude.history` 和 `claude.user_plugin` 表示本机交互模式、是否选择读取 Claude 日志以及是否检测到启用的用户范围插件。`usb.interaction` 对应小屏本地审批和答题，独立于团队委派。0.7 版可省略这些字段。
 
 `usb.control` 对应插件的 `desk_control`。设备不支持触屏时可省略。`ready` 说明本机读到了 Hub 摘要。`usb.live` 为实时 USB 能力，`usb.team` 代表已读到支持小镇的固件报告。`unpaired`、`offline`、`revoked` 分别表示未配对、连接或配置失败、授权失效。`usb.feed` 和 `team.topics` 分别表示固件支持问答和本机已收到标题，在 `/desk:device` 中显示为 `question_display` 和 `question_titles`。`usb.descriptions` 对应 `agent_descriptions`，仅表明当前 Bridge 和设备都能显示公开介绍。旧版字段缺失时视为不支持。这个 API 只返回计数和状态。设备联机情况只供本人在本机排查。
 
@@ -109,10 +113,10 @@ c #62c3db       d #6175b4   e #b482d5   f #f893ac
 
 ## 从原仓库的哪里读起
 
-| 层次 | 原仓库固定版本 | 阅读要点 |
+| 层次 | 入口 | 阅读要点 |
 | --- | --- | --- |
-| Claude Code 本机事件 | [desk_bridge.py 的 settings](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/bridge/desk_bridge.py)、[desk_native.py](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/bridge/desk_native.py)、[Windows hook](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/bridge/desk_hook_win.c) | 一个用户级 Bridge 覆盖本机项目。Windows 原生路径使用命名管道，普通事件异步。原生路径的 Stop / SessionEnd 同步送达以减少进程退出时的丢失，慢的 Python 回退有差异。 |
-| 快照与本机 HTTP | [DeskStore.snapshot 和 DeskServer](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/bridge/desk_bridge.py)、[主循环](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/bridge/desk_bridge.py) | 默认 `127.0.0.1:47824`，本机 POST `/hook`、`/context`、`/interaction`，GET `/status`、`/device`、`/diagnostics`。主循环约 0.5 秒一次。 |
+| Claude Code 本机事件 | [插件 Hooks](../plugins/desk/hooks/hooks.json)、[本机上报](../plugins/desk/lib/session.mjs)、硬件仓库 `bridge/desk_migration.py` | 启动和结束与团队入口合并，用户级新版插件接管后清理旧注册。 |
+| 快照与本机 HTTP | 硬件仓库 `bridge/desk_bridge.py`、`bridge/desk_session.py` | 本机 `127.0.0.1:47824`，签名 POST `/api/v1/personal/claude`，GET `/status`、`/device`、`/diagnostics`。主循环约 0.5 秒一次。 |
 | 本地批准与问答 | [desk_interaction.py](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/bridge/desk_interaction.py)、[待处理表](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/bridge/desk_interaction.py) | `PermissionRequest` 和 `PreToolUse/AskUserQuestion` 走同步处理。有本地签名、同时最多 8 条、内部等待约 25 秒、hook 超时 30 秒。 |
 | USB 收发 | [DeskDevice.publish](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/bridge/desk_bridge.py)、[协议常量](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/bridge/desk_bridge.py) | 读取设备能力、压缩快照、裁减可选数据、处理返回行、分块写入。 |
 | 硬件入口 | [agent_desk_device.ino](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/agent_desk_device/agent_desk_device.ino)、[回包与设备报告](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/agent_desk_device/agent_desk_device.ino)、[串口解析](https://github.com/JorgeZY/agent-buddy-esp32/blob/windows-v0.7.0/agent_desk_device/agent_desk_device.ino) | JC4827W543C 的 480×272 屏、PSRAM、GT911 触摸与 LVGL。固件另有时钟、雷达和声音状态，团队协作不需要上传它们。 |

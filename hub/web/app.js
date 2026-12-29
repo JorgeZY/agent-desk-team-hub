@@ -61,12 +61,13 @@ S.sync = async () => {
     account = S.me.id
   const [roster, box, me, agents] = await Promise.all([
     api('/members'),
-    api('/letters?view=pending&limit=1'),
+    api('/letters/pending-count'),
     api('/me'),
     api('/agents'),
   ])
   if (!S.me || refresh !== sequence || account !== S.me.id) return
-  if (roster.self !== account || me.id !== account || agents.self !== account) return S.expired()
+  if (roster.self !== account || me.id !== account || agents.self !== account || box.self !== account)
+    return S.expired()
   S.members = roster.members
   S.agents = agents.agents
   S.me = me

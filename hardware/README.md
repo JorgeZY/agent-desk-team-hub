@@ -2,6 +2,8 @@
 
 TeamHub 0.7.0 与 [Agent Desk Windows v0.7.0](https://github.com/JorgeZY/agent-buddy-esp32/releases/tag/windows-v0.7.0) 配套。固件、Bridge、模拟器和测试使用同一份[硬件仓库源码](https://github.com/JorgeZY/agent-buddy-esp32/tree/windows-v0.7.0)。新版直接使用发行标签。历史补丁只用于重现旧的 0.5.2 开发基线，v0.7.0 无需套用。
 
+插件 0.8 的本机交互和自动迁移需要硬件仓库 0.8 版 Bridge，其中包括 `bridge/desk_session.py` 与 `bridge/desk_migration.py`。下方标签用于重现旧固件和触屏协议。升级 Bridge 时可以保留 0.7.0 固件和已有配对。
+
 ## 获取与验证
 
 ```sh

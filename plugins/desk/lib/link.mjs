@@ -192,6 +192,12 @@ export async function personal() {
     const count = (value) => (Number.isSafeInteger(value) && value >= 0 && value <= 9999 ? value : 0)
     return {
       bridge: true,
+      session_mode: process.env.AGENT_DESK_SESSION === 'off'
+        ? 'off'
+        : info.claude?.mode === 'interaction' ? 'interaction' : 'legacy',
+      user_plugin: info.claude?.user_plugin === true,
+      claude_history: info.claude?.history === true,
+      touch_approvals: process.env.AGENT_DESK_SESSION !== 'off' && info.usb?.interaction === true,
       screen_live: info.usb?.live === true,
       team_display: info.usb?.team === true,
       question_display: info.usb?.feed === true,

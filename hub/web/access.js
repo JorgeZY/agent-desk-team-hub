@@ -73,12 +73,12 @@ actions.guide = () =>
    [
      '安装 desk 插件，配对后在项目会话里输入 /desk:agent 和职责。不同角色可以分别绑定不同会话。',
      '在自己的 Claude Code 里用 /desk:find 查找专长，再用 /desk:delegate 说明需求。核对本地预览后，亲自输入确认命令。',
-     '在原会话用 /desk:inbox 和 /desk:reply 处理。使用小屏时，输入 /desk:control on 可开启触屏确认。',
+     '新问题和答复会提醒原会话。用 /desk:inbox 查收，/desk:reply 答复，/desk:watch off 静音。',
    ][i]
  }</p></div></article>`,
    )
    .join('')}</div>
- ${hint('小镇展示名片和进度。你的工作说明、未确认的草稿与会话记录留在自己的电脑上。')}
+ ${hint('问答页只显示你参与的未完成问答。团队委派的标题与正文不会在网页展示。触屏处理需在原会话输入 /desk:control on。')}
  <div class="form-actions">${S.me ? button('connect', '连接插件', 'plug', 'primary') : button('close', '明白了', 'check', 'primary')}</div>`,
   )
 

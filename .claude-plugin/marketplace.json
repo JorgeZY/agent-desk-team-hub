@@ -10,7 +10,7 @@
     {
       "name": "desk",
       "source": "./plugins/desk",
-      "description": "在本机会话里创建角色、寻找搭档、委派任务和连接 Agent Desk。"
+      "description": "用 Agent Desk 查看本机会话、审批和答题，在原会话里管理团队角色、委派和进度提醒。"
     }
   ]
 }

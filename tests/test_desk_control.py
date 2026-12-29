@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import uuid
 from contextlib import contextmanager
@@ -160,7 +161,13 @@ def test_explicit_original_session_only(tmp_path, lab, people):
     assert desk.command("control", "on", command_source="projectSettings") is None
     assert not desk.command("control", "status")["enabled"]
     with listener(desk, profile) as p:
-        assert p.wait(timeout=3) == 0 and not p.stderr.read()
+        assert p.wait(timeout=5) == 2
+        notice = p.stderr.read().decode()
+        assert notice.startswith("DESK_NOTICE ") and "新问题待确认" in notice
+        assert not any(
+            v in notice for v in ("DESK_WAKE", sent["id"], work["topic"], work["question"])
+        )
+        assert source.get(f"plugin/{sent['id']}/envelope").json()["state"] == "open"
     assert desk.command("control", "on")["enabled"]
     assert not desk.command("control", session_id=str(uuid.uuid4()))["enabled"]
     for mode in ("sdk-cli", "sdk-py", ""):
@@ -249,6 +256,53 @@ def test_cancellation_and_revoke_never_wake(tmp_path, lab, people):
         assert p.poll() is None
         assert not desk.command("control", "off")["enabled"]
         assert p.wait(timeout=4) == 0 and p.stderr.read() == b""
+
+
+@requires_bridge
+def test_notice_leaves_hardware_grant_intact_and_rechecks_before_waking(tmp_path, lab, people):
+    desk, source, _, sent, profile = setup(tmp_path, lab, people)
+    assert desk.command("control", "on")["enabled"]
+    # Simulate the checkpoint of a listener already watching an empty inbox.
+    state = next((desk.home / "plugin").glob("*/watch/*.json"))
+    state.write_text('{"enabled":true,"cursor":"0"}', encoding="utf8")
+    grant = next((desk.home / "plugin").glob("*/control/*.json"))
+    permission = grant.read_bytes()
+    with screen_bridge(REPO, desk, [profile]) as dev:
+        with listener(desk, profile) as idle:
+            handle = dev.button(sent, "start")
+            assert idle.poll() is None
+            source.post(
+                f"plugin/{sent['id']}/decide", json={"action": "cancel", "version": 2}
+            ).raise_for_status()
+            dev.tap(handle, "start")
+            dev.wait(lambda: dev.row(sent)["stage"] == "cancelled")
+            assert idle.wait(timeout=20) == 2
+            text = idle.stderr.read().decode()
+            assert "DESK_NOTICE" in text and "撤回" in text and "新问题" not in text
+            assert "DESK_WAKE" not in text and grant.read_bytes() == permission
+        assert desk.command("control")["enabled"]
+        assert not desk.command("control", "off")["enabled"]
+        assert not grant.exists() and desk.command("watch")["registered"]
+
+
+@requires_bridge
+def test_partial_plugin_update_preserves_existing_touch_flow(tmp_path, lab, people, monkeypatch):
+    # 0.8 Bridge only verifies the entry points it knows. A missing 0.9
+    # enhancement must not prevent the previously supported hooks loading.
+    partial = tmp_path / "partial"
+    shutil.copytree(HOOK.parents[1], partial, ignore=shutil.ignore_patterns("watch.mjs"))
+    entry = partial / "bin" / "entry.mjs"
+    monkeypatch.setattr("test_native_plugin.HOOK", entry)
+    monkeypatch.setattr("test_desk_control.HOOK", entry)
+    desk, source, _, sent, profile = setup(tmp_path, lab, people)
+    assert "完整" in desk.command("watch")["error"]
+    assert desk.command("control", "on")["enabled"]
+    with screen_bridge(REPO, desk, [profile]) as dev, listener(desk, profile) as idle:
+        dev.tap(dev.button(sent, "start"), "start")
+        dev.wait(lambda: idle.poll() is not None)
+        assert idle.returncode == 2
+        assert idle.stderr.read().decode().startswith("DESK_WAKE " + sent["id"])
+        assert source.get(f"plugin/{sent['id']}/envelope").json()["state"] == "accepted"
 
 
 @requires_bridge

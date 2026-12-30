@@ -1,109 +1,107 @@
-# 0.10 交接与复验
+# 开发与测试
 
-当前交付包含可自托管的 TeamHub、原生 Claude Code 市场插件和 [Agent Desk 硬件版本](../hardware/README.md)。下一位开发者从 [CLAUDE.md](../CLAUDE.md) 进入。运行侧使用 Python 3.12、SQLite、单 worker。插件侧使用 Node.js 内置模块。0.2 客户端仅为兼容与迁移保留。
+先读[代码地图和修改约束](../CLAUDE.md)，再按改动范围选择验证路径。服务端使用 Python 3.12、FastAPI 和 SQLite，插件使用 Node.js 20+ 内置模块。测试用合成账号、临时目录和本地模型响应，不需要真实团队凭据或模型密钥。
 
-## 0.10 精细形象
+## 本地运行
 
-先升级 Hub，再更新用户级 desk 插件并刷新网页。旧款 16×16 头像、12 个经典预设和已生成的项目伙伴继续可用。未改变数据库版本、配对方式、会话路由、Bridge 或固件。新版形象写入后，回滚时使用升级前的同版本备份。
-
-- [头像规范](AVATAR.md)覆盖 64×64 动态造型、32×32 和 64×64 自由像素、PNG 转换及终端预览。可用[观星师](assets/astronomer.json)验证造型导入、改装、恢复和放大。用[小机器人](assets/robot.json)验证旧格式。
-- [测试](../tests/test_portraits.py)使用 Node 对照网页画法、插件编码和 Python 小屏输出。保持 `looks.json` 字段、选项和颜色表的顺序。插件包需包含 `lib/looks.json`、`lib/looks.mjs`、`lib/avatar.mjs`。启动后核对形象屋和小镇，避免镜像漏文件。
-- [双向测试](../tests/test_town.py)核对网页快照、旧协议和双头像协议。启用下文的 LVGL 测试后，详细造型与原有图案分别经过真实 Bridge 代码和串口替身。可用 `TEAM_HUB_HD_SHOT` 指定新造型的截图输出路径。
-
-## 0.9 个人进度与原会话提醒
-
-Hub 和插件一起升级至 0.9.0。0.8 Bridge 与 0.7 固件继续使用。没有新增数据表、模型工具、Bridge 注册或 USB 字段。网页列表排除已结束记录，标题和内容留在个人工作流。数据库和备份仍含已发布内容。
-
-- [test_watch.py](../tests/test_watch.py) 验证参与者与管理员、标题搜索、收发列表、同账号另一个项目、旧客户端、撤销、批量变更与过期。
-- [test_watch_hooks.py](../tests/test_watch_hooks.py) 用 Node 和本机 Hub 验证旧登记、忙闲交接、静音、恢复、错误退避、去重与提醒回合拒绝读取。同步规则见[会话路由](SESSION_ROUTING.md#原会话状态提醒)。
-- [test_interactive_desk.py](../tests/test_interactive_desk.py) 包含无硬件的双终端提醒，以及静音后只接受触屏唤醒的双项目测试。另见 [test_desk_control.py](../tests/test_desk_control.py) 的触屏优先、状态复查、权限隔离与部分安装用例。缺少 `watch.mjs` 时保留原有触屏能力。合成模型不验证真实模型最终措辞或计费。
-- [compose_smoke.py](../scripts/compose_smoke.py) 额外核对 14 个答复的合并提醒、再次查询去重、浏览器无标题及其他会话为空。镜像必须包含 `lib/watch.mjs` 与 `skills/watch/SKILL.md`。
-
-## 0.8 插件与 Bridge
-
-[升级与迁移](CLAUDE_CODE.md#旧版-bridge-自动清理) 需要 0.8 版 Bridge。0.7 设备固件和 Hub HTTP 协议保持兼容。市场包中包含 `bin/session.mjs` 与 `lib/session.mjs`，在修改后同步检查 [分发白名单](../hub/marketplace.py) 与 Docker 构建上下文。
-
-- `tests/test_session_hooks.py` 检查 13 条注册、无 Hub 本机交互、并行审批、交还终端、批次拒绝及快照隐私。
-- `tests/test_session_cli.py` 安装市场包，验证旧注册清理和备份，用本机模拟模型让实际 Claude CLI 请求写临时文件，分别拒绝和允许。交互式 `AskUserQuestion` 验证见 `tests/test_interactive_desk.py`，使用 ConPTY 和模拟 USB。
-- 在硬件仓库运行 `python -m unittest discover -s bridge` 验证升级时重复、混合、自定义注册、并发编辑、锁、缺失组件，及签名、过期、重复请求和长任务续期。
-
-## 接手顺序
-
-1. 用 [非编程场景](SCENARIOS.md) 跑通一次双人问答。小镇导航是「小镇 / 找 Agent / 问答」。点人看他的角色，点伙伴查看具体的项目名片。个人头像生成和 Agent 随机外观见[像素规范](AVATAR.md)。
-2. 对照 [API](API.md) 和 [test_town.py](../tests/test_town.py) 阅读 `letter_portraits`、`screen_topics`、`hub/desk.py`、`hub/letters.py`。`working` 由 `picked_at` 推导，旧客户端继续使用 `accepted`。提问与答复正文只在已授权原会话读取。问题列表依赖单独的设备授权。标题和公开职责来自发信时的记录。设备的 `X-Desk-Details: 1` 请求头与 USB `TEAM_DESC=1` 能力分别控制两段传输。
-3. [获取硬件代码](../hardware/README.md)，阅读 [USB 数据与通知](AGENT_DESK.md)。模拟器与设备共用视图和提示音代码。[演示视频](assets/agent-desk-questions.mp4)来自合成问题和自动触摸，未使用用户数据。
-
-## 已验证的路径
-
-| 范围 | 方法与证据 |
-| --- | --- |
-| HTTP、WebSocket、权限和迁移 | [test_plugin.py](../tests/test_plugin.py) 覆盖配对竞争、过期、撤销、跨角色与旧版隔离、发送和恢复。其余 tests 保留旧 HTTP、MCP 进程和账号回归 |
-| 送信身份 | [test_town.py](../tests/test_town.py) 覆盖普通委派、指定本会话 Agent 代送、错会话或版本、冒名拒绝、切换头像后历史显示、v4 旧数据回退、重试和双向最大帧 |
-| 形象 | [test_portraits.py](../tests/test_portraits.py) 逐张验证 12 个个人预设、584 组伙伴、0.4 旧造型与自定义图回退。设置 `TEAM_HUB_DESK_REPO` 时额外比对 Bridge 的动物预设 |
-| 分发插件 | [test_native_plugin.py](../tests/test_native_plugin.py) 以不同主目录调用生产 Node Hook，对真实本地 Hub 执行角色、跨用户委派、取件、确认与答复。验证 0.2 同路由 |
-| 真实 CLI | [test_plugin_cli.py](../tests/test_plugin_cli.py) 从登录后的 Hub 下载市场包，在临时配置安装市场、加载插件、运行真实斜杠命令和 Skill，验证头像预览及确认、用自定义头像和指定 Agent 分别送信、原会话恢复、另一会话拒绝、撤销。使用 Claude Code 2.1.330 和本地模拟模型响应，不需要云端模型密钥。另用 HTTPS Git 地址和本机已有 GitHub 授权验证远程安装 |
-| Hub 与硬件 | [test_personal_api.py](../tests/test_personal_api.py) 串联真实插件、Hub、Bridge HTTP 与只读凭据，覆盖自定义来访图与目标图、标题授权、确认处理、首次读取、落盘过滤、撤销和断开。另解压 Windows 便携包，在隔离端口连接合成 Hub，核对双向问答、3 项待办、API 与落盘过滤、撤销清空 |
-| Docker | [compose_smoke.py](../scripts/compose_smoke.py) 使用独立项目验证 15 名成员、15 份插件与小屏配对、30 个角色、14 次委派、双向标题与职责、两种送信形象、重启和还原。用 [upgrade_smoke.py](../scripts/upgrade_smoke.py) 从 0.1、0.2、0.3、0.4 和 0.5 镜像分别演练旧卷升级与回滚 |
-| UI | 用合成账号检查 320 至 1280 像素的 9 种宽度和桌面详情。核对[送信列表](assets/mail-visitors.png)与[问答进度](assets/question.png)的两张图相符、代送名可检索。截图见 [首页](assets/town.png)、[移动端](assets/mobile.png)、[小屏](assets/desk-lvgl.png) |
-| 硬件仓库 | 142 项 Bridge 单测通过，普通、设备内存限制和 ASan/UBSan 三种配置的 7 项 CTest 均通过，已编译 ESP32 应用，模拟器和串口替身验证了能力协商。未对实物刷写、触摸或验收 |
-
-## 0.7 触屏验收
-
-先读 [TOUCH.md](TOUCH.md) 和 [SESSION_ROUTING.md](SESSION_ROUTING.md)。新增的 `control` 仅限本人命令。`wake.mjs` 在授权会话后台等待，`desk:run` 仍只处理原有 15 种读取和预览操作。屏幕不获得插件写凭据。Hub 不运行 Claude，不保存未发出的草稿。
-
-- `test_desk_control.py` 以真实插件、临时 Hub、实际 Bridge、本机签名与虚拟串口覆盖错会话、错配对、撤销、公开可见窗口、暂停与过时版本、私有草稿、更新、退回、去重、排队、非交互入口快速退出及故障后重新审核。可接入生产 LVGL 解析和触摸回调。
-- [交互式回归](../tests/test_interactive_desk.py) 在 Windows 的两个隔离 Claude Code 终端中，向两个项目投递三条同标题问题。每次确认后，只有目标会话带原上下文触发 `read`、`reply`。读完来源并确认后，提问方读到相同的正文和来源。使用测试模型响应和虚拟 USB，无真实团队数据。验证不是云模型质量或实物验收。
-
-## 本地复现
+在仓库根目录准备依赖。`--extra client` 用于兼容客户端测试，成员使用插件时无需安装 Python。
 
 ```sh
 uv sync --locked --extra client
-uv run --locked --extra client ruff check hub client tests scripts
-uv run --locked --extra client ruff format --check hub client tests scripts
-uv run --locked --extra client python -m pytest -q
-claude plugin validate .
-claude plugin validate ./plugins/desk
+uv run --locked --extra client ruff check hub client isolation tests scripts
+uv run --locked --extra client ruff format --check hub client isolation tests scripts
+uv run --locked --extra client python -m pytest -q -ra
 ```
 
-可选测试需要以下环境。`TEAM_HUB_CLAUDE_BIN` 应为原生可执行文件绝对路径，Windows 使用实际的 `claude.exe`。`TEAM_HUB_DESK_REPO` 指向含 0.8 Bridge 的硬件仓库工作副本。`TEAM_HUB_DESK_TOUCH` 可指向 `hub-device-tests` 可执行文件。未设置会跳过相关用例。
+用独立的源码副本验证离线插件包时，也要在副本根目录执行 `uv sync --locked --extra client`。旧版 MCP 兼容测试会在该目录单独执行 `uv run --no-sync`，只给外层 pytest 安装依赖无法启动旧客户端。
 
-在硬件仓库加载构建环境并编译模拟器后，可额外设置 `TEAM_HUB_DESK_SIM` 指向 `agent-buddy-sim` 的绝对路径。此时 `test_visitor_usb_frame` 将真实插件发出的合成委派经 Hub、Bridge 和串口替身交给 LVGL，按网页调色板逐像素检查两行的来访者与目标角色。指定 `TEAM_HUB_DESK_SHOT` 为新的 PPM 输出路径可保存[模拟器画面](assets/desk-visitors.png)。该用例不访问真实串口。
+手动演练时，把 `HUB_DATA` 设为新的临时目录。以下示例使用 POSIX shell。同一段命令会先显示建镇码，再启动服务。停止后终端恢复原来的环境变量。
+
+```sh
+(
+  set -eu
+  HUB_DATA=$(mktemp -d)
+  export HUB_DATA
+  uv run --locked python -m hub.manage bootstrap
+  uv run --locked python -m uvicorn hub.app:app --host 127.0.0.1 --port 47840
+)
+```
+
+打开[开发实例](http://127.0.0.1:47840/)，用两个独立浏览器配置分别注册管理员和受邀成员。测试插件和 Bridge 时给每位成员单独的 `TEAM_HUB_HOME`，不要复用日常连接。演练步骤见[协作场景](SCENARIOS.md)。
+
+## 按改动选择测试
+
+| 改动 | 主要用例 | 核对重点 |
+| --- | --- | --- |
+| 账号、配对、授权、撤销 | [Hub](../tests/test_hub.py)、[插件接口](../tests/test_plugin.py) | 配对竞争、过期、撤销、越权、旧客户端隔离 |
+| 会话与委派 | [原生插件](../tests/test_native_plugin.py)、[角色](../tests/test_agents.py)、[进度](../tests/test_watch.py) | 只有目标会话能取件，只有发起会话能查收，网页和搜索不泄露标题或内容 |
+| 委派保护 | [工具限制](../tests/test_guardrails.py)、[敏感信息](../tests/test_privacy.py)、[真实终端](../tests/test_guard_cli.py) | 单封取件、预授权工具拒绝、本人下一轮恢复、预览及确认前检查、旧草稿升级、Hub 拒绝且不回显 |
+| 运行安全 | [授权与结束](../tests/test_runtime_contract.py)、[停机与并发](../tests/test_runtime_limits.py)、[本机写入故障](../tests/test_runtime_storage.py)、[提醒上限](../tests/test_runtime_budget.py)、[真实 CLI](../tests/test_runtime_cli.py)、[本机阅读](../tests/test_private_reader.py) | 默认取件后恢复会话不得回放正文。保留主动选择兼容模式的正向检查，不能将回放标成预期失败 |
+| 模式切换与独立审核 | [实时策略与双向委派](../tests/test_live_modes.py)、[个人和管理员网页](../tests/test_mode_web.py)、[同会话切换](../tests/test_runtime_cli.py)、[切换迁移](../tests/test_isolation_transition.py)、[审核服务](../tests/test_isolation_server.py)、[隔离客户端](../tests/test_isolation_client.py)、[双终端](../tests/test_isolation_cli.py) | 按[独立审核验证说明](../isolation/README.md#验证)检查独立授权、模型输入、改稿、崩溃恢复和开发会话历史。对两种模式及交叉方向[分别判定](SECURITY_ARCHITECTURE.md#验证证据与未完成工作) |
+| 网页提醒与交办 | [交接恢复](../tests/test_handoff_recovery.py)、[网页提醒](../tests/test_web_alerts.py)、[交办](../tests/test_handoff.py)、[真实终端](../tests/test_interactive_desk.py) | 同数量的新来信、登录隔离、按钮和版本、排队与撤销、双端竞争只唤醒一次、小屏断连时网页仍可交办、审稿时暂缓下一条 |
+| 提醒与本机交互 | [会话提醒](../tests/test_watch_hooks.py)、[本机 Hooks](../tests/test_session_hooks.py)、[迁移](../tests/test_session_cli.py) | 忙闲交接、静音、去重、断网恢复、审批与旧注册清理 |
+| 形象与代送 | [编解码](../tests/test_portraits.py)、[快照](../tests/test_town.py)、[设备图像](../tests/test_personal_api.py) | 网页、插件与 Hub 对同一造型生成一致的小屏图，换装不改变已发送的形象 |
+| 小屏操作 | [触屏流程](../tests/test_desk_control.py)、[交互式终端](../tests/test_interactive_desk.py) | 排队、误投、重复触摸、撤销、读完后发送，失败时重新审核 |
+| 容器、迁移与备份 | [部署自测](DEPLOYMENT.md#部署自测) | 多成员投递、重启、旧卷升级、恢复后凭据失效和新卷回退 |
+
+网页改动还要在桌面和窄屏查看[小镇](assets/mobile.png)、[项目名片](assets/agents.png)、[个人形象](assets/workshop-mobile.png)与[问答进度](assets/agent-delivery.png)。用[观星师](assets/astronomer.json)试导入、调整和导出，用[机器人](assets/robot.json)检查原有 16×16 图案。
+
+## 插件与打包
+
+安装 Claude Code 后在仓库根目录校验两个清单。
+
+```sh
+claude plugin validate .
+claude plugin validate ./plugins/hub
+uv run --locked --extra client python -m scripts.package_marketplace
+```
+
+- [打包命令](../scripts/package_marketplace.py)核对项目、锁文件、Hub 和 ZIP 内插件版本，生成 `output/release/<版本>/agent-team-hub-marketplace.zip` 和同名的 `.sha256` 文件。[版本检查](../tests/test_package_marketplace.py)允许内容相同的重复构建。同一发布目录下，旧包、校验值或市场名称存在冲突时停止。合并多项改动时，先核对已有产物，再统一递增版本并用 `uv lock` 更新锁文件。保留旧包以便回溯。
+- [市场包](../hub/marketplace.py)只包含白名单文件。新增插件文件时核对 [Docker 构建上下文](../.dockerignore)。[安装测试](../tests/test_plugin_cli.py)从隔离 Hub 下载市场包，在临时配置中安装插件并完成角色、头像、委派、恢复和撤销。
+- 修改 `sensitive.json` 时需同步核对 [privacy.mjs](../plugins/hub/lib/privacy.mjs) 的规则摘要。摘要输入为解析后的规则经 `JSON.stringify` 产生的 UTF-8 字节。缺文件、内容截短、无效表达式和版本不匹配都须阻止相关输入。
+- 修改生产依赖时运行 `uv lock`，再用 `uv export --frozen --no-dev --no-emit-project -o requirements.txt` 同步镜像依赖。只改文档无需重新锁定依赖。
+- 变更数据格式时同步核对 [API](API.md)、[会话路由](SESSION_ROUTING.md)、[头像规范](AVATAR.md)和[硬件协议](AGENT_DESK.md)。
+
+### 本地版本衔接
+
+网页与小屏同步交办、第一阶段委派保护曾在本地共用 `0.11.2`。这两份离线包内容一致。`0.11.3` 为旧名 `desk@agent-desk` 的合并包。`0.12.0` 起使用 `hub@agent-team-hub`，保留两项功能。可从旧版[直接迁移](CLAUDE_CODE.md#更新插件)。`0.13.0` 起使用[同一插件和实时策略](MODES.md)。测试跨模式投递时使用同一个 Hub 的两个临时账号，切换前后核对配对 ID 和角色绑定。
+
+`0.14.0` 使用插件协议 2、数据库 v8 和新版审核载荷。旧授权不能直接沿用。重点检查部署前后撤权、错误命令的工具限制、外部起草前撤权、最终发送前的词表变动和单独接单后的取件权限。
+
+## 跨仓库联测
+
+需要的路径均为绝对路径。按需参考[硬件仓库说明](../hardware/README.md)构建模拟器。配置好变量后重新运行 `uv run --locked --extra client python -m pytest -q -ra`，查看跳过的用例与原因。
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `TEAM_HUB_CLAUDE_BIN` | Claude Code 原生可执行文件，Windows 使用 `claude.exe` |
+| `TEAM_HUB_DESK_REPO` | 含 Bridge、迁移脚本和模拟器的硬件仓库根目录 |
+| `TEAM_HUB_DESK_TOUCH` | 构建出的 `hub-device-tests`，用于 LVGL 触摸回包 |
+| `TEAM_HUB_DESK_SIM` | 构建出的 `agent-buddy-sim`，用于 `test_visitor_usb_frame` 逐像素检查来访者与目标图案 |
+| `TEAM_HUB_DESK_SHOT`、`TEAM_HUB_HD_SHOT` | 可选，分别指定原图与精细造型的 PPM 输出文件路径 |
+
+以下示例使用 POSIX shell 和单配置 CMake 构建。
 
 ```sh
 export TEAM_HUB_CLAUDE_BIN="$(command -v claude)"
 export TEAM_HUB_DESK_REPO="$(cd ../agent-buddy-esp32 && pwd)"
 export TEAM_HUB_DESK_TOUCH="$TEAM_HUB_DESK_REPO/simulator/build/hub-device-tests"
-uv run --locked --extra client python -m pytest -q tests/test_plugin_cli.py tests/test_personal_api.py tests/test_desk_control.py
-docker compose config --quiet
-python scripts/compose_smoke.py
-python scripts/upgrade_smoke.py --from-image agent-desk-team-hub:pre-art-04
+export TEAM_HUB_DESK_SIM="$TEAM_HUB_DESK_REPO/simulator/build/agent-buddy-sim"
+uv run --locked --extra client python -m pytest -q -ra tests/test_plugin_cli.py tests/test_personal_api.py tests/test_desk_control.py
 ```
 
-上例的旧镜像标签需要先在本机准备好。测试脚本只回收自己创建的随机 Compose 项目。已构建新镜像时可传 `--no-build` 给 compose_smoke。备份与回退细节见 [部署](DEPLOYMENT.md)。
+### Windows 交互式会话
 
-### 在 Windows 上复现交互式唤醒
-
-设置上述三个路径变量，指向原生 Claude Code、Agent Desk 仓库与 `hub-device-tests.exe`。另需 Node.js 20+ 和支持 ConPTY 的 Windows。以下为单独的可选测试，测试依赖不进入生产包。
+先设置 CLI、硬件仓库和触摸测试程序路径。使用多配置构建时，程序可能在 `RelWithDebInfo` 等子目录中。支持 ConPTY 的 Windows 可额外运行以下命令。
 
 ```powershell
 $env:TEAM_HUB_INTERACTIVE = '1'
-uv run --locked --extra client --with pywinpty==3.1.2 --with pyte==0.8.2 python -m pytest -q tests/test_interactive_desk.py
+uv run --locked --extra client --with pywinpty==3.1.2 --with pyte==0.8.2 python -m pytest -q -ra tests/test_interactive_desk.py
 ```
 
-用隔离的临时配置、新建的空项目、测试身份和回环模型启动两个 CLI，仅装入本仓库插件、只开放 Skill 工具，预先允许 `Skill(desk:run *)`。每个终端以 `/desk:control on` 启动。测试只处理英文的临时空目录信任界面，可能随 CLI 版本变化。此后不会在终端输入任何委派或发送命令。首个终端先收到一条独立的模拟工作请求，用于验证忙时排队和结束后自动唤醒。两个会话共三个角色，三条同标题问题均从模拟触摸进入，经虚拟 USB 重复递交每一行指令，检查发送前不可见、仅目标会话唤醒、读取本地角色说明、答复与来源一致，以及发送时不再调用模型。
+交互式测试使用临时项目、独立配置和本地模型响应。只测网页交办或两个终端分别接收提醒时，无需硬件仓库与触屏程序。小屏用例另用虚拟串口覆盖无配对答题、同一会话交替从小屏和网页接单、在小屏查看来源并发送、网页同步已答复。CLI 信任提示的语言或界面变化可能影响测试。
 
-## 待实地验收
+## 现场验收
 
-1. 在受信任团队 HTTPS 地址用两台真实电脑、两名成员和各自的 Claude 账号完成[两个场景](SCENARIOS.md)。核对真实模型是否按 Skill 描述生成结构化字段、完整展示预览，并尊重指令与数据的边界。
-2. 在目标板核对 `TEAM=1 TEAM_FEED=2 TEAM_DESC=1 TEAM_PEER=1 TEAM_OPS=1`、自定义头像、指定角色代送、实际音量、信封点击、详情开关、介绍翻页、收发翻页、拔插和本地批准优先。请单独安排授权刷机，保留原设备设置和固件。
-3. 引入不同电脑、域名或项目路径之前，先讨论原会话不可用时的显式迁移。当前没有管理员强制接管、跨机自动改绑、自动重开关闭的会话或未经确认的发送。
-4. 配对凭据和未确认内容在系统用户目录中明文存储。若要做更严格的组织级隔离，优先评估操作系统凭据库、保留期与人工确认的独立可信界面。请保持原版密钥和路由兼容性。
-
-## 修改运行依赖
-
-```sh
-uv lock
-uv export --frozen --no-dev --no-emit-project -o requirements.txt
-```
-
-生产 Docker 上下文保留 [.dockerignore](../.dockerignore) 白名单。修改服务端、插件和硬件协议时同步更新 [API](API.md)、[会话路由](SESSION_ROUTING.md) 与 [Agent Desk](AGENT_DESK.md)。插件 Hook 格式可查 [官方 Hook 参考](https://code.claude.com/docs/en/hooks) 与 [插件清单](https://code.claude.com/docs/en/plugins/manifest-reference)。
+- 用团队 HTTPS 地址、两台电脑和各自的 Claude 账号完成一次[双人问答](SCENARIOS.md)。核对实际模型是否遵循技能说明、完整显示预览并保护私有资料。
+- 取得授权后，在真实设备验证 USB 重连、来访形象、标题权限、长文翻页、提示音和离席静音、本机审批优先级及撤销后的清空。模拟器与虚拟串口不能证明实体触摸或扬声器效果。

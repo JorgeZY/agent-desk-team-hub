@@ -8,14 +8,42 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 
-DB_VERSION = 5
-SUPPORTED_VERSIONS = (1, 2, 3, 4, DB_VERSION)
+DB_VERSION = 8
+SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6, 7, DB_VERSION)
 EVERYONE = "*"
 LEASE_SECONDS = 45
 
 
 def now() -> int:
     return int(time.time())
+
+
+def revoke_pending_access(db, items):
+    """Remove device details and unclaimed pairings, keeping established connections."""
+    db.executemany(
+        """DELETE FROM screen_topics WHERE credential IN
+           (SELECT id FROM credentials WHERE member=?)""",
+        items,
+    )
+    db.executemany(
+        "DELETE FROM pairing WHERE approved_by IN (SELECT id FROM credentials WHERE member=?)",
+        items,
+    )
+
+
+def protect_work(db, items):
+    """Upgrade the specified side of active plugin mail, never its addresses."""
+    db.executemany(
+        """INSERT OR IGNORE INTO isolated_agents(agent)
+           SELECT p.agent FROM plugin_agents p JOIN agents a ON a.id=p.agent WHERE a.owner=?""",
+        items,
+    )
+    db.executemany(
+        """INSERT OR IGNORE INTO isolated_participants(letter,member)
+           SELECT l.id,? FROM letters l JOIN plugin_mail p ON p.letter=l.id
+           WHERE (l.sender=? OR l.recipient=?) AND l.state IN ('open','accepted','replied')""",
+        [(member, member, member) for (member,) in items],
+    )
 
 
 def uid() -> str:
@@ -80,7 +108,7 @@ class Store:
         finally:
             db.close()
 
-    def initialize(self):
+    def initialize(self, *, legacy_protected: frozenset[str] | None = frozenset()):
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         db = sqlite3.connect(self.path, timeout=5)
         try:
@@ -91,7 +119,57 @@ class Store:
             sql = Path(__file__).with_name("schema.sql").read_text(encoding="utf8")
             if version < DB_VERSION:
                 # Fresh databases and upgrades share the same atomic, additive script.
-                db.executescript("BEGIN IMMEDIATE;\n" + sql + "\nCOMMIT;")
+                with db:
+                    db.executescript("BEGIN IMMEDIATE;\n" + sql)
+                    if version and version < 6 and legacy_protected != frozenset():
+                        # The v5 trial stored no isolation labels. Import mail
+                        # under the original service selection in the same
+                        # transaction. Never make a legacy role deliverable.
+                        for role in ("sender", "recipient"):
+                            query = f"""INSERT OR IGNORE INTO isolated_participants(letter,member)
+                                    SELECT l.id,l.{role} FROM plugin_mail p
+                                    JOIN letters l ON l.id=p.letter"""
+                            if legacy_protected is None:
+                                db.execute(query)
+                            else:
+                                db.executemany(
+                                    query + f" WHERE l.{role}=?", [(m,) for m in legacy_protected]
+                                )
+                    if 0 < version <= 6:
+                        # A v6 trial did not store the selected members separately.
+                        # Carry forward evidence of protected work. Never convert
+                        # an existing isolated mailbox to ordinary on upgrade.
+                        db.execute(
+                            """INSERT OR IGNORE INTO member_modes(member,isolated)
+                               SELECT a.owner,1 FROM agents a JOIN isolated_agents i ON i.agent=a.id
+                               UNION SELECT member,1 FROM isolated_participants"""
+                        )
+                        if legacy_protected is None:
+                            db.execute(
+                                "INSERT OR IGNORE INTO member_modes(member,isolated) SELECT id,1 FROM members"
+                            )
+                        elif legacy_protected:
+                            db.executemany(
+                                """INSERT OR IGNORE INTO member_modes(member,isolated)
+                                   SELECT id,1 FROM members WHERE id=?""",
+                                [(member,) for member in legacy_protected],
+                            )
+                        if version == 6:
+                            # A member could have both a trial role and an older
+                            # ordinary role under the previous two installations.
+                            # Keep the original bindings and invalidate only
+                            # previews whose displayed delivery mode changes.
+                            db.execute(
+                                """UPDATE agents SET version=version+1,lease=NULL,seen=0
+                                   WHERE owner IN (SELECT member FROM member_modes WHERE isolated)
+                                   AND id IN (SELECT agent FROM plugin_agents)
+                                   AND id NOT IN (SELECT agent FROM isolated_agents)"""
+                            )
+                            items = db.execute(
+                                "SELECT member FROM member_modes WHERE isolated"
+                            ).fetchall()
+                            protect_work(db, items)
+                            revoke_pending_access(db, items)
         finally:
             db.close()
         with self.connect(write=True) as db:
@@ -104,6 +182,9 @@ class Store:
                 self.bootstrap.chmod(0o600)
             expire(db, now())
 
-    def tick(self):
+    def tick(self, cleanup=None):
         with self.connect(write=True) as db:
-            expire(db, now())
+            at = now()
+            expire(db, at)
+            if cleanup:
+                cleanup(db, at)

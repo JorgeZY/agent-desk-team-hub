@@ -3252,7 +3252,7 @@ HcmV?d00001
 
 diff --git a/docs/team-hub.md b/docs/team-hub.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..53fda9b7a78cd678695316c9a16c441b988eabf9
+index 0000000000000000000000000000000000000000..a63b3d72cf2fa8dcaaa7ea9077f61bf0fb0ced58
 --- /dev/null
 +++ b/docs/team-hub.md
 @@ -0,0 +1,68 @@
@@ -3268,27 +3268,27 @@ index 0000000000000000000000000000000000000000..53fda9b7a78cd678695316c9a16c441b
 +
 +```text
 +/plugin marketplace add https://github.com/JorgeZY/agent-desk-team-hub.git
-+/plugin install desk@agent-desk
++/plugin install hub@agent-team-hub
 +/reload-plugins
-+/desk:connect https://desk.example.org
++/hub:connect https://desk.example.org
 +```
 +
-+2. 登录同一个小镇，打开「小镇设置 → 连接插件」。输入本机的 8 位码，勾选「连接我的 Agent Desk」。按需再选「显示问题标题和 Agent 介绍」，确认后回原电脑输入 `/desk:connect`。已有小屏连接可直接点击「显示详情」或「隐藏详情」。只有插件授权的电脑需要先断开再重配以增加设备。
++2. 登录同一个小镇，打开「小镇设置 → 连接插件」。输入本机的 8 位码，勾选「连接我的 Agent Desk」。按需再选「显示问题标题和 Agent 介绍」，确认后回原电脑输入 `/hub:connect`。已有小屏连接可直接点击「显示详情」或「隐藏详情」。只有插件授权的电脑需要先断开再重配以增加设备。
 +3. 退出旧 Bridge，再启动这版 Bridge。若只需要问答，以下命令不改动 Claude 设置，省略 `--serial-port COM3` 可只测本机 API。使用真实设备时把 COM3 换成实际串口。原有状态、审批功能需要另行选择安装本机 Claude 钩子，命令为 `.\AgentDeskBridge.exe --install-claude-hooks`，完成后重启 Claude Code。一次只运行一个共享 Bridge。
 +
 +```powershell
 +.\AgentDeskBridge.exe --no-codex-auto --serial-port COM3
 +```
 +
-+4. 输入 `/desk:device` 检查配对、同步和 USB。打开设备「设置 → 问答」。入口数字为待你处理的总数。未授权详情时仅有三张待办摘要。旧固件报告 `TEAM=1` 时可接收摘要，未报告则继续显示原有会话。
-+5. 在小镇「连接插件」可以单独断开小屏，或者通过 `/desk:disconnect` 撤销整台电脑的插件和小屏连接。离线断开后，到网页登录并撤销残留授权。
++4. 输入 `/hub:device` 检查配对、同步和 USB。打开设备「设置 → 问答」。入口数字为待你处理的总数。未授权详情时仅有三张待办摘要。旧固件报告 `TEAM=1` 时可接收摘要，未报告则继续显示原有会话。
++5. 在小镇「连接插件」可以单独断开小屏，或者通过 `/hub:disconnect` 撤销整台电脑的插件和小屏连接。离线断开后，到网页登录并撤销残留授权。
 +
 +## 让自己的形象送信
 +
-+默认执行 `/desk:delegate 问小林的产品小獭，周五能演示批量导出吗？` 时，收件人看到你的名字和你用 `/desk:avatar` 设计的个人形象。如果想让自己的某个角色出场，在它所属的项目会话里输入以下内容。
++默认执行 `/hub:delegate 问小林的产品小獭，周五能演示批量导出吗？` 时，收件人看到你的名字和你用 `/hub:avatar` 设计的个人形象。如果想让自己的某个角色出场，在它所属的项目会话里输入以下内容。
 +
 +```text
-+/desk:delegate 让我的研究员松果送信，问产品小獭，周五能演示批量导出吗？
++/hub:delegate 让我的研究员松果送信，问产品小獭，周五能演示批量导出吗？
 +```
 +
 +预览里的 `visitor` 会标明谁来送信。由本人确认后，收件人的小屏上会出现送信者与被问的 Agent。来访 Agent 只能选当前主会话中本人已发布、未暂停的角色。Hub 在发出时记录人物像素和角色名，改装、改名不会替换旧信里的角色。本人显示名取自当前账号。历史问题没有保存形象时沿用当前名片。答复仍由发起会话收取。
@@ -3310,8 +3310,8 @@ index 0000000000000000000000000000000000000000..53fda9b7a78cd678695316c9a16c441b
 +```
 +
 +- `claude` 只汇总本机在线及等待的 Claude 记录。正文、路径、会话标识与全量快照均不返回。
-+- `usb.live`、`usb.team`、`usb.feed` 对应 `LIVE=1`、`TEAM=1`、`TEAM_FEED=2`。`team.state` 为 `ready` 表示同步成功，`team.topics` 表示本次实际收到授权范围的问答列表。`/desk:device` 分别显示 `screen_live`、`team_display`、`question_display` 和 `question_titles`。`usb.descriptions` 对应 `agent_descriptions`，需当前 Bridge 和设备都支持 `TEAM_DESC=1`。旧版缺少此字段时，标题和进度不受影响。
-+- `usb.portraits` 对应 `/desk:device` 输出的 `visitor_portraits`，需要 `TEAM=1` 和 `TEAM_PEER=1`。它只说明本机能显示双头像。若为真仍只看到一张，请检查 Hub 版本和此问题是否指定了 Agent。未启用详情时，仍能在待办摘要看到头像。
++- `usb.live`、`usb.team`、`usb.feed` 对应 `LIVE=1`、`TEAM=1`、`TEAM_FEED=2`。`team.state` 为 `ready` 表示同步成功，`team.topics` 表示本次实际收到授权范围的问答列表。`/hub:device` 分别显示 `screen_live`、`team_display`、`question_display` 和 `question_titles`。`usb.descriptions` 对应 `agent_descriptions`，需当前 Bridge 和设备都支持 `TEAM_DESC=1`。旧版缺少此字段时，标题和进度不受影响。
++- `usb.portraits` 对应 `/hub:device` 输出的 `visitor_portraits`，需要 `TEAM=1` 和 `TEAM_PEER=1`。它只说明本机能显示双头像。若为真仍只看到一张，请检查 Hub 版本和此问题是否指定了 Agent。未启用详情时，仍能在待办摘要看到头像。
 +- `unpaired` 表示未连接小屏。`offline` 表示配置或网络异常，`revoked` 表示授权到期或被撤销。只有 `ready` 状态下的待办数可用。
 +
 +## 开发与故障边界
@@ -6329,7 +6329,7 @@ index 4e0ff5cdc392bcdc81d10f5bb148d27d9032508e..0c53d020a29ecc64f771dcf0bc26a308
  desk_sound_events_t desk_sound_changes(const agent_model_t *before, const agent_model_t *after, uint64_t now);
  desk_sound_command_t desk_sound_choose(desk_sound_events_t events, desk_sound_settings_t settings, bool away);
 diff --git a/simulator/src/desk_views.c b/simulator/src/desk_views.c
-index 9e5473fcd6699d7f6b5f88fd729cc05d67ccf545..d289a4d8f3f2e7667b12cd278579406199860ada 100644
+index 9e5473fcd6699d7f6b5f88fd729cc05d67ccf545..c535c61c2e439242e6df2ebab6c12584c5834e4b 100644
 --- a/simulator/src/desk_views.c
 +++ b/simulator/src/desk_views.c
 @@ -2,7 +2,11 @@
@@ -6691,7 +6691,7 @@ index 9e5473fcd6699d7f6b5f88fd729cc05d67ccf545..d289a4d8f3f2e7667b12cd2785794061
 +    if (!h->available || !h->count) {
 +        fitted(v, l, 26, 114, 428, h->available ? MINT : DIM, C,
 +               h->available ? "目前没有待办" : "未收到小镇数据");
-+        fitted(v, l, 26, 149, 428, DIM, C, h->available ? "/desk:inbox" : "/desk:device");
++        fitted(v, l, 26, 149, 428, DIM, C, h->available ? "/hub:inbox" : "/hub:device");
 +        return;
 +    }
 +    char total[32];
@@ -6720,7 +6720,7 @@ index 9e5473fcd6699d7f6b5f88fd729cc05d67ccf545..d289a4d8f3f2e7667b12cd2785794061
 +        fitted(v, l, x + 7, 168, 130, colors[slot->kind], C, kinds[slot->kind]);
 +        if (slot->role[0]) fitted(v, l, x + 7, 193, 130, DIM, C, slot->peer);
 +    }
-+    fitted(v, l, 14, 238, 452, DIM, C, "回到 Claude Code 原会话   /desk:inbox");
++    fitted(v, l, 14, 238, 452, DIM, C, "回到 Claude Code 原会话   /hub:inbox");
 +}
 +
  static void draw(lv_event_t *event)

@@ -2,6 +2,7 @@
 
 import json
 
+from . import letters
 from .avatar import pocket
 from .db import digest
 from .security import Principal
@@ -30,6 +31,13 @@ def pictures(row, portraits, incoming, limit=20):
     return images
 
 
+def available_feed(db, user, rows):
+    """Hide paused deliveries from both the small display and its action keys."""
+    items = [dict(row) for row in rows]
+    letters.annotate_holds(db, user, items)
+    return [item for item in items if "delivery_hold" not in item]
+
+
 def questions(db, user, details, portraits):
     # A short-lived display identity prevents false alerts when a Desk is re-paired.
     # The snapshot has no raw member, route, session, project or letter identifiers.
@@ -37,7 +45,8 @@ def questions(db, user, details, portraits):
     feed = {"stream": stream}
     for direction, mine, peer in (("in", "recipient", "sender"), ("out", "sender", "recipient")):
         rows = db.execute(
-            f"""SELECT l.id,l.topic,l.state,m.name,r.agent_name,r.picked_at,r.mission,
+            f"""SELECT l.id,l.sender,l.recipient,l.topic,l.state,m.name,r.agent_name,r.picked_at,r.mission,
+                       EXISTS(SELECT 1 FROM plugin_mail p WHERE p.letter=l.id) AS by_plugin,
                        coalesce(a.avatar,m.avatar) AS avatar,m.avatar AS member_avatar,
                        pic.sender_avatar,pic.from_agent,pic.target_avatar,
                        max(l.updated,coalesce(r.picked_at,0)) AS changed
@@ -47,6 +56,8 @@ def questions(db, user, details, portraits):
                 LEFT JOIN agents a ON a.id=r.agent_id
                 JOIN history h ON h.letter=l.id AND h.version=l.version
                 WHERE l.{mine}=? AND l.sent IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM isolated_participants ip
+                                  WHERE ip.letter=l.id AND ip.member=l.{mine})
                 ORDER BY changed DESC,h.rowid DESC LIMIT ?""",
             (user.id, FEED_LIMIT),
         )
@@ -61,7 +72,7 @@ def questions(db, user, details, portraits):
                 **({"mission": r["mission"]} if details and r["mission"] else {}),
                 "stage": "working" if r["state"] == "accepted" and r["picked_at"] else r["state"],
             }
-            for r in rows
+            for r in available_feed(db, user, rows)
         ]
     # Keep a single durable event cursor. Closing a question or removing it from the
     # visible window must not make an older question look like a new notification.

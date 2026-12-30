@@ -1,16 +1,16 @@
 {
-  "name": "agent-desk",
+  "name": "agent-team-hub",
   "owner": {
     "name": "JorgeZY"
   },
   "metadata": {
-    "description": "Claude Code 项目角色与 Agent Desk 个人工作台"
+    "description": "Agent Team Hub · Claude Code 团队协作插件市场"
   },
   "plugins": [
     {
-      "name": "desk",
-      "source": "./plugins/desk",
-      "description": "用 Agent Desk 查看本机会话、审批和答题，在原会话里管理团队角色、委派和进度提醒。"
+      "name": "hub",
+      "source": "./plugins/hub",
+      "description": "在网页切换普通与隔离模式。在 Claude Code 原会话委派，按模式使用小屏或独立审核终端。"
     }
   ]
 }

@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from . import agents
 from . import models as m
 from .db import alert, digest, event, now, uid
+from .privacy import check_public
 from .security import Principal
 
 ACTIVE = ("draft", "open", "accepted")
@@ -36,7 +37,9 @@ BASE = """FROM letters l LEFT JOIN letter_routes r ON r.letter=l.id
           LEFT JOIN letter_portraits pic ON pic.letter=l.id
           LEFT JOIN agents a ON a.id=r.agent_id"""
 # Use the same predicate for direct reads, idempotent retries, replies, counts and search.
-VISIBLE = """(:browser OR :plugin=EXISTS(SELECT 1 FROM plugin_mail p WHERE p.letter=l.id))
+PROFILE = """(:browser OR :isolated OR NOT EXISTS(
+    SELECT 1 FROM isolated_participants ip WHERE ip.letter=l.id AND ip.member=:me))"""
+VISIBLE = f"""{PROFILE} AND (:browser OR :plugin=EXISTS(SELECT 1 FROM plugin_mail p WHERE p.letter=l.id))
     AND ((l.sender=:me AND (:browser OR r.origin IS NULL OR r.origin=:route))
     OR (l.recipient=:me AND l.sent IS NOT NULL AND (:browser OR
         ((l.state IN ('replied','done') OR (l.state='accepted' AND l.expires>:at))
@@ -50,6 +53,7 @@ def audience(user):
         "route": user.route,
         "at": now(),
         "plugin": user.scope == "plugin",
+        "isolated": user.scope == "plugin" and user.isolated(),
     }
 
 
@@ -156,6 +160,56 @@ def inbox(db, user: Principal, offset=0, limit=100, view="all", q=""):
     }
 
 
+def delivery_hold(user, row, recorded):
+    """Each side can retain stricter handling than its current account."""
+    current = {m for m in (row["sender"], row["recipient"]) if user.isolated(m)}
+    if user.id in recorded - current:
+        return "isolation_required"
+    if recorded - current:
+        return "peer_suspended"
+    if recorded != current or (len(recorded) == 1 and not user.mixed):
+        return "mode_changed"
+    return None
+
+
+def annotate_holds(db, user, items):
+    """Only return a routing hint, never a participant's private preferences."""
+    records = {
+        item["id"]: set()
+        for item in items
+        if item["by_plugin"] and item["state"] in ("open", "accepted", "replied")
+    }
+    if not records:
+        return
+    placeholders = ",".join("?" for _ in records)
+    for letter, member in db.execute(
+        f"SELECT letter,member FROM isolated_participants WHERE letter IN ({placeholders})",
+        tuple(records),
+    ):
+        records[letter].add(member)
+    for item in items:
+        if item["id"] in records:
+            hold = delivery_hold(user, item, records[item["id"]])
+            if hold:
+                item["delivery_hold"] = hold
+
+
+def check_delivery(db, user: Principal, row, *, browser_handoff=False):
+    """Revalidate both participants against the policy at send time.
+
+    A drain stops new deliveries only. A cancelled or declined request
+    discloses no content and remains possible if the other member moved.
+    """
+    if user.scope != "plugin" and not browser_handoff:
+        return
+    recorded = {
+        r[0]
+        for r in db.execute("SELECT member FROM isolated_participants WHERE letter=?", (row["id"],))
+    }
+    if delivery_hold(user, row, recorded):
+        raise HTTPException(409, "收发双方处理方式已变更，请在原配置处理或撤回后重新委派")
+
+
 def detail(db, user: Principal, row):
     if "agent_id" not in row.keys():  # noqa: SIM118 - sqlite3.Row iterates values
         row = lookup(db, user, row["id"])
@@ -171,6 +225,7 @@ def detail(db, user: Principal, row):
             if reply:
                 record["replied_at"] = reply["at"]
         return record
+    check_delivery(db, user, row)
     data = {
         **summary(row),
         "mission": row["mission"],
@@ -204,6 +259,7 @@ def read_by_session(db, user, letter):
     """Issue a receipt only when a matching recipient requests the full accepted task."""
     user.bound()
     row = lookup(db, user, letter)
+    check_delivery(db, user, row)
     if (
         row["recipient"] == user.id
         and row["agent_id"]
@@ -225,11 +281,21 @@ def check_recipient(db, user, recipient):
         raise HTTPException(422, "成员不可用，请重新选择")
 
 
+def require_legacy_delivery(user, peer):
+    """The old mailbox has no independent reviewer or cross-mode consent."""
+    if user.isolated() or user.isolated(peer):
+        raise HTTPException(409, "隔离成员的委派须通过统一插件发起和审核")
+
+
 def address(db, user, body):
     agent = agents.target(db, body.agent_id, body.recipient, body.agent_version)
     if agent and bool(agent["plugin_ready"]) != (user.scope == "plugin"):
         raise HTTPException(409, "双方需要使用同一版本的协作方式，请在原会话更新角色")
     recipient = agent["owner"] if agent else body.recipient
+    if user.scope != "plugin":
+        require_legacy_delivery(user, recipient)
+    if not user.delivery_allowed(recipient, bool(agent and agent["isolated"])):
+        raise HTTPException(409, "收发双方的隔离配置不匹配，或角色正在迁移，已停止新投递")
     check_recipient(db, user, recipient)
     return recipient, agent
 
@@ -257,6 +323,7 @@ def remember_target(db, user, letter, agent):
 
 
 def create(db, user: Principal, body: m.NewLetter):
+    check_public(body.model_dump())
     # Omitting the two optional target fields keeps v1 idempotency keys valid.
     fingerprint = digest(json.dumps(body.model_dump(exclude_none=True), sort_keys=True))
     existing = db.execute(
@@ -290,6 +357,10 @@ def create(db, user: Principal, body: m.NewLetter):
     remember_target(db, user, row["id"], agent)
     if user.scope == "plugin":
         db.execute("INSERT INTO plugin_mail VALUES(?)", (row["id"],))
+        db.executemany(
+            "INSERT INTO isolated_participants(letter,member) VALUES(?,?)",
+            [(row["id"], member) for member in (user.id, recipient) if user.isolated(member)],
+        )
     event(db, row, user.id, "prepare", at)
     return detail(db, user, row)
 
@@ -301,6 +372,7 @@ def edit(db, user, letter, body: m.EditLetter):
         raise conflict()
     if row["agent_id"] and row["agent_id"] != body.agent_id:
         raise HTTPException(409, "定向草稿不能换人，请新建一封信")
+    check_public(body.model_dump())
     recipient, agent = address(db, user, body)
     at = now()
     row = db.execute(
@@ -317,10 +389,12 @@ def reply(db, user, letter, body: m.Answer):
     row = lookup(db, user, letter)
     if row["by_plugin"]:
         raise HTTPException(403, "在绑定会话里预览并确认答复")
+    require_legacy_delivery(user, row["sender"])
     return save_answer(db, user, row, body)
 
 
 def save_answer(db, user, row, body: m.Answer):
+    check_delivery(db, user, row)
     letter = row["id"]
     if user.id != row["recipient"]:
         raise HTTPException(403, "仅收件人可以起草答复")
@@ -329,6 +403,7 @@ def save_answer(db, user, row, body: m.Answer):
     previous = db.execute("SELECT version FROM replies WHERE letter=?", (letter,)).fetchone()
     if (previous[0] if previous else 0) != body.draft_version:
         raise conflict()
+    check_public(body.model_dump())
     db.execute(
         """INSERT INTO replies VALUES(?,?,?,1) ON CONFLICT(letter) DO UPDATE SET
            answer=excluded.answer,source=excluded.source,version=replies.version+1""",
@@ -344,6 +419,9 @@ def transition(db, user: Principal, letter, body: m.Action):
     row = lookup(db, user, letter)
     if row["by_plugin"]:
         raise HTTPException(403, "此委派只在绑定的 Claude Code 会话处理")
+    if body.action in ("publish", "accept", "release"):
+        peer = row["sender"] if user.id == row["recipient"] else row["recipient"]
+        require_legacy_delivery(user, peer)
     return apply_transition(db, user, row, body)
 
 
@@ -351,6 +429,8 @@ def apply_transition(db, user: Principal, row, body: m.Action):
     """Callers must authorize a browser action or a paired, exact-route decision first."""
     letter = row["id"]
     states, role, target = FLOW[body.action]
+    if body.action in ("publish", "accept", "release"):
+        check_delivery(db, user, row)
     if row[role] != user.id:
         raise HTTPException(403, "无权执行这一步")
     if row["version"] == body.version + 1 and row["state"] == target:
@@ -362,6 +442,8 @@ def apply_transition(db, user: Principal, row, body: m.Action):
     sent, accepted, expires = row["sent"], row["accepted"], row["expires"]
     answer, source = row["answer"], row["source"]
     if body.action == "publish":
+        # Recheck drafts saved by an earlier version before sharing them.
+        check_public({"topic": row["topic"], "question": row["question"]})
         check_recipient(db, user, row["recipient"])
         agents.target(db, row["agent_id"], row["recipient"], row["agent_version"])
         sent, expires = at, at + row["ttl"] * 3600
@@ -376,6 +458,7 @@ def apply_transition(db, user: Principal, row, body: m.Action):
         if not draft:
             raise conflict()
         answer, source = draft["answer"], draft["source"]
+        check_public({"answer": answer, "source": source})
     if target != "accepted":
         db.execute("DELETE FROM replies WHERE letter=?", (letter,))
     row = db.execute(

@@ -24,7 +24,25 @@ import {
   toast,
   updateList,
 } from './ui.js'
-import { commandBox, findAgent } from './agents.js'
+import { commandBox, findAgent, resumeLink } from './agents.js'
+import { scanner } from './scan.mjs'
+
+// Only legacy mail still has editable fields in the browser. Fetch fixed
+// public rules without attaching any draft data to the request.
+let scan
+async function checkDraft(data) {
+  if (!scan) {
+    try {
+      const rules = await fetch('/assets/sensitive.json', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+      if (!rules.ok) throw Error()
+      scan = scanner(await rules.json())
+    } catch {
+      throw Error('未能加载敏感信息检查规则，草稿未上传。请刷新后重试。')
+    }
+  }
+  const warning = scan(data)
+  if (warning) throw Error(warning)
+}
 
 const states = {
   draft: '待发送',
@@ -52,7 +70,10 @@ const mine = (l) => l.sender === S.me.id
 const reference = (l) => '#' + l.id.slice(0, 8)
 const participant = (l) => S.me && (l.sender === S.me.id || l.recipient === S.me.id)
 const other = (l) => member(mine(l) ? l.recipient : l.sender)
-const label = (l) => (l.state === 'accepted' && l.picked_at ? '处理中' : states[l.state])
+const label = (l) => {
+  if (l.by_plugin && l.state === 'accepted') return l.picked_at ? '已取件' : '待取件'
+  return l.state === 'accepted' && l.picked_at ? '处理中' : states[l.state]
+}
 const tag = (l) => `<span class="state ${l.state}">${label(l)}</span>`
 const boxes = { pending: '待我处理', received: '问我的', sent: '我问的' }
 let offset = 0,
@@ -63,6 +84,17 @@ const pageLength = 25
 // directory entries. The visitor never changes the sender or the addressee.
 const visitor = (l) => l.sender_avatar || member(l.sender).avatar
 const target = (l) => l.target_avatar || findAgent(l.agent_id)?.avatar || member(l.recipient).avatar
+const handoffButton = (l) => {
+  if (!l.handoff) return ''
+  const queued = !!l.handoff.queued_until
+  return button(
+    'handoff',
+    queued ? (l.handoff.reserved ? '已预留' : '已排队') : '交给我的 Agent',
+    queued ? 'clock' : 'spark',
+    queued ? 'soft' : 'primary',
+    `data-id="${l.id}" data-version="${l.version}" data-offer="${l.handoff.offer}" ${queued ? 'disabled' : ''}`,
+  )
+}
 function row(l) {
   const p = other(l)
   const pair = l.by_plugin && l.agent_id
@@ -70,13 +102,15 @@ function row(l) {
     pair && !mine(l)
       ? '来自 ' + [p.name, l.from_agent].filter(Boolean).join(' · ') + ' → ' + l.agent_name
       : (mine(l) ? '发给 ' : '来自 ') + [p.name, l.agent_name].filter(Boolean).join(' · ')
-  return `<button type="button" data-action="letter" data-id="${l.id}" class="mail-row">
+  const handoff = handoffButton(l)
+  return `<div class="mail-entry"><button type="button" data-action="letter" data-id="${l.id}" class="mail-row">
  ${pair ? `<span class="mail-pair" aria-hidden="true">${avatar(visitor(l), 40)}<i></i>${avatar(target(l), 40)}</span>` : avatar(findAgent(l.agent_id)?.avatar || p.avatar, 46)}
  <span class="mail-subject"><strong>${e(route)}</strong><small>${reference(l)}<span class="mail-age"> · ${age(Math.max(l.updated, l.picked_at || 0))}</span></small></span>
- ${tag(l)}${icon('right', 16)}</button>`
+ ${l.delivery_hold ? `<small class="tag">${l.delivery_hold === 'isolation_required' ? '需隔离' : '已暂停'}</small>` : tag(l)}${icon('right', 16)}</button>${handoff}</div>`
 }
 export function mailPage() {
-  main.innerHTML = `<section class="page-heading"><h1>我的问答</h1><span class="small">仅显示未完成的问答</span></section>
+  main.innerHTML = `<section class="page-heading"><div><h1>我的问答</h1><span class="small">仅显示未完成的问答</span></div>
+ ${button('alerts', '提醒与交办', 'bell', 'soft')}</section>
  <div class="mail-tools"><nav class="filters" aria-label="筛选问题">${Object.entries(boxes)
    .map(([k, v]) => button('filter', v, '', 'bare', `data-value="${k}"`))
    .join('')}</nav>
@@ -109,6 +143,12 @@ export async function renderMail() {
   if (seq !== pageRequest || !field.isConnected || S.me?.id !== account) return
   const found = result.items
   if (!found.every(participant)) return S.expired()
+  const progressPanel = $('#modal [data-progress]')
+  if (progressPanel) {
+    const current = found.find((l) => l.id === progressPanel.dataset.progress)
+    if (!current || progressKey(current) !== progressPanel.dataset.status)
+      refreshProgress(progressPanel, seq).catch(fail)
+  }
   if (offset && !found.length) {
     offset = 0
     return renderMail()
@@ -117,7 +157,7 @@ export async function renderMail() {
   updateList(
     '#letters',
     found.map((l) => row(l)).join('') ||
-      `<div class="empty">${studio('chick', 'letter')}<h3>${q ? '没有匹配的问题' : S.filter === 'pending' ? '目前都处理完了' : '没有进行中的问题'}</h3><p>${q ? '试试同事或 Agent 的名字。' : '在项目会话中用 /desk:delegate 提问。'}</p>${button('agents', '找 Agent', 'crew', 'soft')}</div>`,
+      `<div class="empty">${studio('chick', 'letter')}<h3>${q ? '没有匹配的问题' : S.filter === 'pending' ? '目前都处理完了' : '没有进行中的问题'}</h3><p>${q ? '试试同事或 Agent 的名字。' : '在项目会话中用 /hub:delegate 提问。'}</p>${button('agents', '找 Agent', 'crew', 'soft')}</div>`,
   )
   updateList(
     '#more',
@@ -145,8 +185,33 @@ actions.older = async () => {
   window.scrollTo(0, 0)
 }
 actions.mail = () => {
+  actions.dismissAlert()
   S.filter = 'pending'
   S.go('mail')
+}
+actions.handoff = async (b) => {
+  const { id, version, offer } = b.dataset
+  const account = S.me.id
+  try {
+    await api('/letters/' + id + '/start', 'POST', { version: Number(version), offer })
+    if (S.me?.id === account)
+      toast('已排队，等待原会话确认接单。答复须由你审核后发送。')
+  } catch (error) {
+    // A screen tap may have committed while the web button was still visible.
+    // Consult the current envelope, never retry a stale approval.
+    const uncertain = !error.status || error.status >= 500 || error.status === 408
+    if ((!uncertain && error.status !== 409) || S.me?.id !== account) throw error
+    const current = await api('/letters/' + id).catch(() => null)
+    if (S.me?.id !== account) return
+    if (current?.recipient === account && current.state === 'open' && current.handoff?.queued_until)
+      toast('这条问题已排队，等待原会话确认接单。')
+    else if (current?.recipient === account && ['accepted', 'replied'].includes(current.state))
+      toast(current.state === 'replied' ? '这条问题已经答复。' : '原会话已经接单，无需重复交办。')
+    else if (uncertain) throw Error('交办结果待核实。请先刷新进度，避免重复操作。')
+    else throw error
+  } finally {
+    if (S.me?.id === account) await S.sync()
+  }
 }
 
 // Pre-plugin drafts can be finished without exposing the old composer for new mail.
@@ -166,6 +231,7 @@ function editDraft(l) {
   </form>`,
   )
   forms.editDraft = async (data) => {
+    await checkDraft(data)
     const letter = await api('/letters/' + l.id, 'PUT', {
       ...data,
       ttl: Number(data.ttl),
@@ -183,24 +249,69 @@ const section = (title, body, source = '', kind = '') =>
   `<section class="sheet ${kind}"><h3>${e(title)}</h3><p>${e(body)}</p>${source ? `<small>来源 · ${e(source)}</small>` : ''}</section>`
 const act = (action, label, look, symbol = '') =>
   button('transition', label, symbol, look, `data-step="${action}"`)
+const progressKey = (l) => [l.version, l.picked_at, l.handoff?.offer, l.handoff?.queued_until,
+  l.handoff?.reserved, l.delivery_hold].join('/')
+async function refreshProgress(panel, seq) {
+  const account = S.me.id
+  const l = await api('/letters/' + panel.dataset.progress)
+  if (pageRequest === seq && panel.isConnected && S.me?.id === account && participant(l) && l.by_plugin)
+    progress(l)
+}
+function handleIncoming(l) {
+  if (S.me?.isolated) {
+    if (!findAgent(l.agent_id)?.isolated)
+      return '<p>这条委派属于旧配置。请先处理迁移或请发件人撤回后重新委派。</p>'
+    return `<p>先在独立审核终端授权，再回到原会话接单。仅在审核终端编辑和发送。</p>
+      ${commandBox('/hub:control start ' + l.id)}${resumeLink()}`
+  }
+  if (l.handoff?.reserved)
+    return `<p>原会话已预留，正在核对能否接单。预留到 ${date(l.handoff.queued_until)} 失效，届时可刷新进度。</p>`
+  if (l.handoff?.queued_until)
+    return `<p>已排队，等待原会话接单。最晚等到 ${date(l.handoff.queued_until)}，超时后可重新交办。</p>`
+  if (l.handoff)
+    return `<p>交给 ${e(l.agent_name)} 后，原会话会确认接单并取件。默认在本机阅读终端查看正文。答复须由你另行审核发送。</p>${handoffButton(l)}`
+  if (findAgent(l.agent_id)?.paused)
+    return '<p>这个 Agent 已暂停，请回到原会话恢复接收。</p>'
+  return `<p>将这条命令复制到创建 ${e(l.agent_name)} 的 Claude Code 会话，手动接单并取件。默认在本机阅读终端查看正文。答复由你审核后发送。</p>
+    ${commandBox('/hub:control start ' + l.id)}
+    <p class="small">在原会话输入 <code>/hub:control on</code> 并保持打开，这里就会出现「交给我的 Agent」。有小屏时，两边都能交办。</p>
+    ${resumeLink()}`
+}
+function progressCommand(l, sender) {
+  if (S.me?.isolated) {
+    if (sender && l.state === 'replied') return '/hub:inbox ' + l.id
+    return '/hub:inbox'
+  }
+  if (sender && ['open', 'accepted'].includes(l.state)) return '/hub:inbox 进度 ' + l.id
+  if (!sender && l.state === 'accepted')
+    return (l.picked_at ? '/hub:reply ' : '/hub:control start ') + l.id
+  if (sender && l.state === 'replied') return '/hub:inbox ' + l.id
+  return '/hub:inbox 信封 ' + l.id
+}
+function holdMessage(hold) {
+  if (hold === 'isolation_required')
+    return `<p>这封信保留隔离保护。请切回隔离模式继续处理。</p>${button('security', '安全与隐私', 'lock', 'soft')}`
+  if (hold === 'peer_suspended')
+    return '<p>这封信已暂停，等待对方恢复隔离处理。新委派仍可使用当前模式。</p>'
+  return '<p>双方协作模式已变化。请核对设置，或由发件人撤回后重新委派。</p>'
+}
 function progress(l) {
   const peer = other(l),
     sender = mine(l)
   const words = {
-    open: sender ? '等待对方确认。' : '在对应项目会话中选择「我来处理」或「婉拒」。',
+    open: '等待对方确认。',
     accepted: sender
       ? l.picked_at
-        ? '对方已在原会话查看问题。'
-        : '等待对方打开问题。'
-      : '在原会话或已授权的 Agent Desk 处理。',
+        ? '对方原会话已取件，等待对方审核并发送答复。'
+        : '对方已接单，等待原会话取件。'
+      : l.picked_at
+        ? '已有取件回执。请在原会话核对阅读状态和草稿。若任务中断且没有草稿，可用下方命令继续答复。'
+        : '已接单，等待原会话取件。若失联，请先核对原会话。旧许可最长 90 秒失效，之后可在原会话手动继续。',
     replied: sender ? '回到发起委派的会话，查看已发布的答复。' : '答复已发布。',
   }
-  const action =
-    sender && ['open', 'accepted'].includes(l.state)
-      ? '/desk:inbox 进度 ' + l.id
-      : (l.state === 'accepted' && !sender) || (l.state === 'replied' && sender)
-        ? '/desk:inbox ' + l.id
-        : '/desk:inbox 信封 ' + l.id
+  if (S.me?.isolated && l.state === 'accepted' && !sender)
+    words.accepted = '已接单。请在独立审核终端继续起草和确认。'
+  const action = progressCommand(l, sender)
   const direction = (sender ? '发给 ' : '来自 ') + peer.name
   const courier = l.from_agent ? (sender ? l.from_agent + ' 送信' : l.from_agent) : ''
   const mode = ['replied', 'done'].includes(l.state) ? 'returning' : 'delivery'
@@ -210,18 +321,18 @@ function progress(l) {
    <div><span class="eyebrow">${e(direction)}${courier ? `<span> · ${e(courier)}</span>` : ''}</span>
    <h3>${e(l.agent_name)}</h3>${l.project ? `<small>${e(l.project)}</small>` : ''}</div>
    ${l.mission ? `<p>${e(l.mission)}</p>` : ''}</div>
-   <div class="between"><h3>问题 ${reference(l)}</h3>${tag(l)}</div>
+   <div class="between" data-progress="${l.id}" data-status="${progressKey(l)}"><h3>问题 ${reference(l)}</h3>${tag(l)}</div>
    <div class="timeline">${[
      ['已发出', l.sent],
      ['已确认', l.accepted],
-     ['处理中', l.picked_at],
+     ['已取件', l.picked_at],
      ['已答复', l.replied_at],
      [label(l), !['open', 'accepted'].includes(l.state) ? l.updated : null],
    ]
      .filter(([, at]) => at)
      .map(([step, at]) => `<div><strong>${step}</strong><span>${date(at)}</span></div>`)
      .join('')}</div>
-   ${words[l.state] ? `<p>${words[l.state]}</p>${commandBox(action)}` : ''}
+   ${l.delivery_hold ? holdMessage(l.delivery_hold) : !sender && l.state === 'open' ? handleIncoming(l) : words[l.state] ? `<p>${words[l.state]}</p>${commandBox(action)}` : ''}
    <div class="form-actions">${button('letter', '刷新进度', 'eye', 'soft', `data-id="${l.id}"`)}${button('close', '关闭', '', 'primary')}</div>`,
   )
 }
@@ -352,6 +463,7 @@ actions.letter = async (b) => {
   if (S.me?.id === account && b.isConnected) view(record)
 }
 forms.reply = async (data, f) => {
+  await checkDraft(data)
   const letter = await api('/letters/' + f.dataset.letter + '/reply', 'PUT', {
     ...data,
     version: Number(f.dataset.version),

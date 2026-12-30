@@ -7,18 +7,22 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from zipfile import ZipFile
 
+from handoff_client import draft_proof, read_accepted
 from test_agents import CARD, session, task
 
 from hub import db as storage
 from hub import manage
-from hub.marketplace import FILES, ROOT
+from hub.marketplace import FILES, ROOT, SKILLS
 
 
 def pair(lab, human, screen=False):
     anon = lab.client()
     p = anon.post("pair/start").json()
     assert "claim" in p and "code" in p
-    assert anon.post("pair/claim", json={"claim": p["claim"]}).json() == {"pending": True}
+    assert anon.post("pair/claim", json={"claim": p["claim"]}).json() == {
+        "pending": True,
+        "protocol": "2",
+    }
     ok = human.post("pair/approve", json={"code": p["code"], "with_desk": screen})
     assert ok.json() == {"approved": True}, ok.text
     assert human.post("pair/approve", json={"code": p["code"]}).status_code == 404
@@ -40,19 +44,51 @@ def test_private_market_download(lab, people):
     assert result.content == owner.get(path).content
     assert result.headers["content-type"] == "application/zip"
     assert result.headers["cache-control"] == "no-store"
-    assert "attachment" in result.headers["content-disposition"]
+    assert result.headers["content-disposition"] == (
+        'attachment; filename="agent-team-hub-marketplace.zip"'
+    )
     with ZipFile(BytesIO(result.content)) as package:
         assert package.testzip() is None
         assert set(package.namelist()) == set(FILES)
-        assert (
-            json.loads(package.read(".claude-plugin/marketplace.json"))["plugins"][0]["source"]
-            == "./plugins/desk"
+        market = json.loads(package.read(".claude-plugin/marketplace.json"))
+        assert market["name"] == "agent-team-hub"
+        assert "Agent Team Hub" in market["metadata"]["description"]
+        (entry,) = market["plugins"]
+        assert entry["source"] == "./plugins/hub"
+        manifest = json.loads(package.read("plugins/hub/.claude-plugin/plugin.json"))
+        assert entry["name"] == manifest["name"] == "hub"
+        hooks = json.loads(package.read("plugins/hub/hooks/hooks.json"))["hooks"]
+        assert hooks["UserPromptExpansion"][0]["matcher"] == "^hub:"
+        assert {p.name for p in (ROOT / "plugins/hub/skills").iterdir() if p.is_dir()} == set(
+            SKILLS
         )
+        for skill in SKILLS:
+            content = package.read(f"plugins/hub/skills/{skill}/SKILL.md").decode()
+            assert f"\nname: {skill}\n" in content
+            assert "desk:" not in content
         for name in FILES:
             assert package.read(name) == (ROOT / name).read_bytes().replace(b"\r\n", b"\n")
         for pattern in ("**/SKILL.md", "**/*.mjs", "**/hooks.json"):
-            for file in (ROOT / "plugins/desk").glob(pattern):
+            for file in (ROOT / "plugins/hub").glob(pattern):
                 assert file.relative_to(ROOT).as_posix() in FILES
+
+
+def test_legacy_plugin_must_upgrade_even_on_epoch_zero(lab, people):
+    _, alice, _ = people
+    grant = pair(lab, alice)
+    assert grant["protocol"] == "2"
+    client = session(lab, grant["token"], "f" * 64)
+    assert client.get("plugin/mode").json()["protocol"] == "2"
+    del client.headers["X-Desk-Mode"]
+    assert client.get("plugin/inbox").status_code == 409
+    client.headers["X-Desk-Mode"] = "0"
+    del client.headers["X-Desk-Protocol"]
+    assert client.post("pair/start").status_code == 426
+    assert client.get("plugin/mode").status_code == 426
+    assert client.get("plugin/inbox").status_code == 426
+    assert client.post("agents", json=CARD).status_code == 426
+    assert client.delete("plugin/connection").status_code == 200
+    assert client.get("me").status_code == 401
 
 
 def test_pair_scope_and_revocation(lab, people):
@@ -149,22 +185,26 @@ def test_confirmed_delivery(lab, people):
     for alien in [wrong, s, legacy, b, owner, screen]:
         assert alien.post(decide, json=accept).status_code in (401, 403, 404)
     assert b.post(path + "/actions", json=accept).status_code == 403
+    assert r.post(decide, json=accept).status_code == 409
+    accept["role_version"] = card["version"]
     assert r.post(decide, json=accept).json()["state"] == "accepted"
-    assert r.post(decide, json=accept).is_success
+    assert r.post(decide, json=accept).status_code == 409
     assert legacy.get(path).status_code == 404
     answer = {"answer": "private answer", "source": "synthetic", "version": 3, "draft_version": 0}
     assert r.post(f"plugin/{key}/reply", json=answer).status_code == 409
     assert wrong.post(path + "/read").status_code == 404
-    read = r.post(path + "/read").json()
+    assert r.post(path + "/read").status_code == 409
+    read = read_accepted(r, key)
     assert read["picked_at"] and read["question"] == msg["question"]
     assert wrong.post(f"plugin/{key}/reply", json=answer).status_code == 404
     assert b.put(path + "/reply", json=answer).status_code == 403
     assert r.put(path + "/reply", json=answer).status_code == 403
+    answer.update(draft_proof(r, key))
     assert r.post(f"plugin/{key}/reply", json={**answer, "version": 1}).status_code == 409
-    assert s.get(path).json()["answer"] is None
+    assert s.post(path + "/read").json()["answer"] is None
     assert r.post(f"plugin/{key}/reply", json=answer).json()["state"] == "replied"
     assert answer["answer"] not in a.get(path).text
-    assert s.get(path).json()["answer"] == answer["answer"]
+    assert s.post(path + "/read").json()["answer"] == answer["answer"]
     assert session(lab, ta, "d" * 64).get(path).status_code == 404
     assert s.post(decide, json={"action": "done", "version": 4}).json()["state"] == "done"
     assert s.get("plugin/inbox").json()["items"] == []
@@ -192,7 +232,7 @@ def test_upgrade_v2_keeps_bindings(lab, people, tmp_path):
     other.initialize()
     other.initialize()
     with other.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
         assert (
             db.execute(
                 "SELECT agent_id FROM letter_routes WHERE letter=?", (before["id"],)
@@ -232,7 +272,8 @@ def test_legacy_roles_require_opt_in_and_workflows_stay_separate(lab, people):
     sent = source.post("plugin/send", json=task(upgraded)).raise_for_status().json()
     assert news.post("agents/pulse").json()["pending"] == 1
     assert news.post(
-        "plugin/" + sent["id"] + "/decide", json={"action": "accept", "version": 2}
+        "plugin/" + sent["id"] + "/decide",
+        json={"action": "accept", "version": 2, "role_version": upgraded["version"]},
     ).is_success
     assert old.post("agents/pulse").json()["pending"] == 0
     assert old.get("letters").json()["total"] == 0

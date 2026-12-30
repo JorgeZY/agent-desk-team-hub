@@ -60,6 +60,8 @@ class Person:
             headers={
                 "Content-Type": "application/json",
                 "X-Desk": "1",
+                "X-Desk-Protocol": "2",
+                "X-Desk-Mode": "0",
             },
         )
         with self.web.open(req, timeout=15) as response:
@@ -73,6 +75,14 @@ def pair(port, owner):
     grant = client.call("pair/claim", data={"claim": setup["claim"]})
     assert grant["screen"] and grant["token"]
     return grant
+
+
+def read_published_reply(sender, letter, expected):
+    path = "letters/" + letter
+    assert not {"question", "answer", "source", "topic"} & sender.call(path).keys()
+    receipt = sender.call(path + "/read", data={})
+    assert receipt["answer"] == expected and receipt["source"] == "测试资料"
+    assert "question" not in receipt
 
 
 class Instance:
@@ -131,14 +141,16 @@ class Instance:
             ZipFile(BytesIO(response.read())) as market,
         ):
             assert market.testzip() is None
-            assert "plugins/desk/hooks/hooks.json" in market.namelist()
-            assert "plugins/desk/bin/wake.mjs" in market.namelist()
-            assert "plugins/desk/lib/control.mjs" in market.namelist()
-            assert "plugins/desk/skills/control/SKILL.md" in market.namelist()
-            assert "plugins/desk/lib/watch.mjs" in market.namelist()
-            assert "plugins/desk/skills/watch/SKILL.md" in market.namelist()
-            assert "plugins/desk/lib/portrait.mjs" in market.namelist()
-            assert "plugins/desk/lib/looks.mjs" in market.namelist()
+            assert "plugins/hub/hooks/hooks.json" in market.namelist()
+            assert "plugins/hub/bin/wake.mjs" in market.namelist()
+            assert "plugins/hub/bin/view.mjs" in market.namelist()
+            assert "plugins/hub/lib/reader.mjs" in market.namelist()
+            assert "plugins/hub/lib/control.mjs" in market.namelist()
+            assert "plugins/hub/skills/control/SKILL.md" in market.namelist()
+            assert "plugins/hub/lib/watch.mjs" in market.namelist()
+            assert "plugins/hub/skills/watch/SKILL.md" in market.namelist()
+            assert "plugins/hub/lib/portrait.mjs" in market.namelist()
+            assert "plugins/hub/lib/looks.mjs" in market.namelist()
             for asset_name in ("avatar.mjs", "looks.mjs"):
                 address = first.base.removesuffix("api/v1/") + "assets/" + asset_name
                 with first.web.open(address, timeout=8) as module:
@@ -146,17 +158,18 @@ class Instance:
                     body = module.read()
                     if asset_name == "looks.mjs":
                         assert json.loads(body.removeprefix(b"export default ")) == json.loads(
-                            market.read("plugins/desk/lib/looks.json")
+                            market.read("plugins/hub/lib/looks.json")
                         )
                     else:
-                        assert body == market.read("plugins/desk/lib/avatar.mjs")
+                        assert body == market.read("plugins/hub/lib/avatar.mjs")
             asset = first.base.removesuffix("api/v1/") + "assets/companions.js"
             with first.web.open(asset, timeout=8) as js:
                 assert "javascript" in js.headers["Content-Type"]
-                assert js.read() == market.read("plugins/desk/lib/companions.mjs")
-            assert "plugins/desk/skills/avatar/SKILL.md" in market.namelist()
+                assert js.read() == market.read("plugins/hub/lib/companions.mjs")
+            assert "plugins/hub/skills/avatar/SKILL.md" in market.namelist()
             assert (
-                json.loads(market.read(".claude-plugin/marketplace.json"))["name"] == "agent-desk"
+                json.loads(market.read(".claude-plugin/marketplace.json"))["name"]
+                == "agent-team-hub"
             )
         codes = first.call("invites", data={"count": 14})
         with concurrent.futures.ThreadPoolExecutor(6) as pool:
@@ -231,16 +244,44 @@ class Instance:
                 envelope = recipient.call("plugin/inbox")["items"][0]
                 assert envelope["id"] == ids[i] and "topic" not in envelope
                 assert other.call("plugin/inbox")["items"] == []
-                recipient.call(
-                    "plugin/" + ids[i] + "/decide", data={"action": "accept", "version": 2}
+                api = "plugin/" + ids[i]
+                role = recipient.card["version"]
+                manual = i % 2 == 0
+                if manual:
+                    recipient.call(
+                        api + "/decide",
+                        data={"action": "accept", "version": 2, "role_version": role},
+                    )
+                stage = "accepted" if manual else "open"
+                reservation = recipient.call(
+                    api + "/reserve",
+                    data={
+                        "operation": secrets.token_hex(16),
+                        "intent": "read" if manual else "start",
+                        "version": 3 if manual else 2,
+                        "role_version": role,
+                        "stage": stage,
+                    },
                 )
+                assert peer.call(path)["state"] == stage
+                accepted = recipient.call(
+                    api + "/confirm",
+                    data={k: reservation[k] for k in ("operation", "reservation")},
+                )
+                assert accepted["state"] == "accepted" and accepted["version"] == 3
+                pickup = {k: accepted[k] for k in ("operation", "pickup")}
                 other.hidden(path)
                 assert other.call("letters?view=assigned")["total"] == 0
                 assert recipient.call("letters?view=assigned")["items"][0]["id"] == ids[i]
-                assert recipient.call(path + "/read", method="POST")["picked_at"]
+                assert not peer.call(path)["picked_at"]
+                assert "question" not in recipient.call(path)
+                assert recipient.call(path + "/read", data=pickup)["picked_at"]
+                revision = {"version": 3, "role_version": role}
+                revision["draft"] = recipient.call(api + "/draft", data=revision)["draft"]
                 recipient.call(
-                    "plugin/" + ids[i] + "/reply",
+                    api + "/reply",
                     data={
+                        **revision,
                         "version": 3,
                         "draft_version": 0,
                         "answer": f"演示版 {i}",
@@ -318,7 +359,7 @@ class Instance:
         assert sender.desk.call("desk")["team"]["feed"] == sent
         for i, letter in enumerate(ids):
             assert "answer" not in first.call("letters/" + letter)
-            assert sender.call("letters/" + letter)["answer"] == f"演示版 {i}"
+            read_published_reply(sender, letter, f"演示版 {i}")
         print("PASS restart preserved sessions and all replies", flush=True)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "snapshot.sqlite3"
@@ -348,7 +389,7 @@ class Instance:
                 assert len(user.call("letters")["items"]) == 14
                 assert user.call("tokens") == []
                 renewed = Person(restored.port, pair(restored.port, user)["token"], sender.route)
-                assert renewed.call("letters/" + ids[0])["answer"] == "演示版 0"
+                read_published_reply(renewed, ids[0], "演示版 0")
                 assert user.call("letters/" + ids[0])["picked_at"]
         print("PASS live SQLite backup restored into a new project", flush=True)
 

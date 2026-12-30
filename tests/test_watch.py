@@ -1,5 +1,6 @@
 """Personal web progress and route-scoped, content-free completion notifications."""
 
+from handoff_client import draft_proof, read_accepted
 from test_agents import CARD, register, session, task
 from test_plugin import pair
 
@@ -19,19 +20,23 @@ def send(actor, role):
 
 
 def decide(actor, key, action, version):
-    actor.post(
-        f"plugin/{key}/decide", json={"action": action, "version": version}
-    ).raise_for_status()
+    body = {"action": action, "version": version}
+    if action == "accept":
+        item = actor.get(f"plugin/{key}/envelope").raise_for_status().json()
+        body["role_version"] = item["role_version"]
+    actor.post(f"plugin/{key}/decide", json=body).raise_for_status()
 
 
 def release(actor, key):
-    actor.post(f"letters/{key}/read").raise_for_status()
+    item = actor.get(f"plugin/{key}/envelope").raise_for_status().json()
+    if not item["picked_at"]:
+        read_accepted(actor, key, item)
     actor.post(
         f"plugin/{key}/reply",
         json={
             "answer": "PRIVATE-ANSWER",
             "source": "PRIVATE-SOURCE",
-            "version": 3,
+            **draft_proof(actor, key, item),
             "draft_version": 0,
         },
     ).raise_for_status()

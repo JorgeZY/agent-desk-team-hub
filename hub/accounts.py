@@ -5,7 +5,7 @@ import secrets
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from . import letters
+from . import letters, modes
 from . import models as m
 from .db import EVERYONE, alert, digest, now, uid
 from .security import (
@@ -24,6 +24,18 @@ router = APIRouter()
 
 def find_member(db, member):
     return db.execute("SELECT * FROM members WHERE id=?", (member,)).fetchone()
+
+
+def browser_profile(request, db, row):
+    state = request.app.state
+    policy = modes.current(state, db, row["id"])
+    return {
+        **own_profile(row),
+        "isolated": policy["mode"] == "isolated",
+        "mode_forced": policy["forced"],
+        "mode_epoch": policy["epoch"],
+        "draining": row["id"] in state.draining,
+    }
 
 
 def profile_values(profile):
@@ -73,7 +85,11 @@ def setup(request: Request):
         first = not db.execute("SELECT 1 FROM members LIMIT 1").fetchone()
         try:
             user = identify(request, db)
-            me = own_profile(find_member(db, user.id)) if user.kind == "browser" else None
+            me = (
+                browser_profile(request, db, find_member(db, user.id))
+                if user.kind == "browser"
+                else None
+            )
         except HTTPException:
             me = None
         return {"first": first, "me": me}
@@ -87,7 +103,7 @@ def join(request: Request, response: Response, body: m.Join):
     with store.connect(write=True) as db:
         member, first = enroll(db, store, body, encoded)
         session(db, member, response, request.app.state.secure)
-        profile = own_profile(find_member(db, member))
+        profile = browser_profile(request, db, find_member(db, member))
     if first:
         store.bootstrap.unlink(missing_ok=True)
     return profile
@@ -108,7 +124,7 @@ def login(request: Request, response: Response, body: m.Login):
         if not current["active"] or current["password"] != row["password"]:
             raise HTTPException(401, "账号状态已变更")
         session(db, current["id"], response, request.app.state.secure)
-        return own_profile(current)
+        return browser_profile(request, db, current)
 
 
 @router.post("/logout")
@@ -146,11 +162,9 @@ def me(request: Request):
     with request.app.state.store.connect() as db:
         user = identify(request, db)
         row = find_member(db, user.id)
-        return (
-            own_profile(row)
-            if user.kind == "browser"
-            else public_profile(row, legacy=not user.scope)
-        )
+        if user.kind != "browser":
+            return public_profile(row, legacy=not user.scope)
+        return browser_profile(request, db, row)
 
 
 @router.put("/me")
@@ -166,7 +180,7 @@ def update(request: Request, body: m.Edit):
         if not row:
             raise letters.conflict()
         alert(db, EVERYONE)
-        return own_profile(row)
+        return browser_profile(request, db, row)
 
 
 @router.get("/members")
@@ -210,16 +224,20 @@ def topics(request: Request, token_id: m.ID, body: m.Topics):
     with request.app.state.store.connect(write=True) as db:
         user = identify(request, db)
         user.human()
-        if not db.execute(
-            """SELECT 1 FROM credentials c JOIN connections x ON x.credential=c.id
+        screen = db.execute(
+            """SELECT x.parent FROM credentials c JOIN connections x ON x.credential=c.id
                WHERE c.id=? AND c.member=? AND x.scope='screen' AND c.expires>?""",
             (token_id, user.id, now()),
-        ).fetchone():
+        ).fetchone()
+        if not screen:
             raise HTTPException(404, "找不到这台 Agent Desk")
         if body.enabled:
+            if user.isolated():
+                raise HTTPException(403, "隔离配置禁止显示标题详情")
             db.execute("INSERT OR IGNORE INTO screen_topics VALUES(?)", (token_id,))
         else:
             db.execute("DELETE FROM screen_topics WHERE credential=?", (token_id,))
+            request.app.state.handoffs.screen_off(screen["parent"])
         return {"enabled": body.enabled}
 
 

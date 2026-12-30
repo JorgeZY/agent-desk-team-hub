@@ -9,6 +9,9 @@ services:
       - "${HUB_BIND:-127.0.0.1}:${HUB_PORT:-47830}:8080"
     environment:
       HUB_ORIGIN: "${HUB_ORIGIN:-}"
+      HUB_ALLOW_MIXED_DELIVERY: "${HUB_ALLOW_MIXED_DELIVERY:-1}"
+      HUB_ISOLATED_MEMBERS: "${HUB_ISOLATED_MEMBERS:-none}"
+      HUB_DRAINING_MEMBERS: "${HUB_DRAINING_MEMBERS:-}"
     volumes:
       - hub-data:/data
     read_only: true

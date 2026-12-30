@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 import httpx
 from mcp.server.fastmcp import FastMCP
 
+from hub.privacy import check_public
+
 from . import sessions
 from .channel import ChannelMCP
 
@@ -49,6 +51,8 @@ class Connection:
             raise ValueError("请使用个人设置中创建的 Claude Code 令牌")
 
     def request(self, method, path, **kwargs):
+        if isinstance(kwargs.get("json"), dict):
+            check_public(kwargs["json"], proof=self.proof)
         headers = {"Authorization": "Bearer " + self.token, "X-Desk": "1"}
         if self.proof:
             headers["X-Desk-Session"] = self.proof

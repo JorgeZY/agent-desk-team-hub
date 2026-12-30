@@ -48,7 +48,7 @@ def test_real_cli_install_migrate_and_touch(tmp_path, monkeypatch, fake_model): 
         return out.stdout
 
     cli("plugin", "marketplace", "add", str(market))
-    cli("plugin", "install", "desk@agent-desk", "--scope", "user")
+    cli("plugin", "install", "hub@agent-team-hub", "--scope", "user")
     path = settings / "settings.json"
     old = json.loads(path.read_bytes())
     custom = {"type": "command", "command": "node", "args": ["-e", "process.exit(0)"]}

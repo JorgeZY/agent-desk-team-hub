@@ -1,0 +1,10 @@
+{
+  "name": "hub",
+  "version": "0.14.0",
+  "description": "使用 TeamHub 创建项目角色、委派和审核答复。在网页切换普通与隔离模式，支持独立审核终端。",
+  "author": {
+    "name": "JorgeZY"
+  },
+  "repository": "https://github.com/JorgeZY/agent-desk-team-hub",
+  "keywords": ["teamhub", "team-hub", "collaboration", "agent-desk"]
+}

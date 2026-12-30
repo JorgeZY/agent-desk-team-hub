@@ -24,7 +24,7 @@ def test_brand_and_public_gallery(lab):
     assert "<b>TeamHub</b>" in ui
     asset = browser.get(lab.url + "/assets/companions.js").raise_for_status()
     assert "javascript" in asset.headers["Content-Type"]
-    assert asset.content == (ROOT / "plugins/desk/lib/companions.mjs").read_bytes()
+    assert asset.content == (ROOT / "plugins/hub/lib/companions.mjs").read_bytes()
     for name in ("avatar.mjs", "looks.mjs"):
         asset = browser.get(lab.url + "/assets/" + name).raise_for_status()
         assert "javascript" in asset.headers["Content-Type"]
@@ -32,7 +32,7 @@ def test_brand_and_public_gallery(lab):
         if name == "looks.mjs":
             assert json.loads(asset.text.removeprefix("export default ")) == LOOKS
         else:
-            assert asset.content == (ROOT / "plugins/desk/lib/avatar.mjs").read_bytes()
+            assert asset.content == (ROOT / "plugins/hub/lib/avatar.mjs").read_bytes()
     for name in ("work.mjs", "local.mjs", "looks.json"):
         assert browser.get(lab.url + "/assets/" + name).status_code == 404
 
@@ -52,7 +52,7 @@ def web_art(tmp_path):
         "avatar-file.js",
     ]:
         shutil.copyfile(WEB / name, tmp_path / name)
-    lib = ROOT / "plugins" / "desk" / "lib"
+    lib = ROOT / "plugins" / "hub" / "lib"
     for name in ["looks.json", "looks.mjs", "avatar.mjs"]:
         shutil.copyfile(lib / name, tmp_path / name)
     shutil.copyfile(lib / "companions.mjs", tmp_path / "companions.js")

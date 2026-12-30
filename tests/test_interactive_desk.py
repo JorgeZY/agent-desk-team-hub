@@ -14,15 +14,22 @@ from pathlib import Path
 
 import pytest
 from desk_screen import lvgl, screen_bridge
-from test_agents import CARD
+from handoff_client import draft_proof, read_accepted
+from test_agents import CARD, session
 from test_claude_cli import CLI, ROOT, Model, fake_model  # noqa: F401
 from test_desk_control import REPO, topics
+from test_guardrails import run_hook
+from test_handoff import await_button, click
 from test_native_plugin import Desk
+from test_plugin import pair
 from test_session_hooks import ASK, INTERACTIVE
+from test_watch import decide, send
+
+from client import routing
 
 TOUCH = os.getenv("TEAM_HUB_DESK_TOUCH")
 pytestmark = pytest.mark.skipif(
-    os.name != "nt" or not CLI or not REPO or not TOUCH or os.getenv("TEAM_HUB_INTERACTIVE") != "1",
+    os.name != "nt" or not CLI or os.getenv("TEAM_HUB_INTERACTIVE") != "1",
     reason="opt-in ConPTY test, see docs/HANDOFF.md",
 )
 ANSWER = "第一句本机私有答复。\n第二行数字 07。"
@@ -94,7 +101,7 @@ def wait(check, timeout=35):
 
 
 @contextmanager
-def terminal(desk, env, plugin, *, question=False, command=None):
+def terminal(desk, env, plugin, *, question=False, command=None, allow_write=False):
     import pyte
     from winpty import PtyProcess
 
@@ -103,7 +110,7 @@ def terminal(desk, env, plugin, *, question=False, command=None):
     assert project.parent.name.startswith("desk-wake-")
     assert project.parent.parent == Path(tempfile.gettempdir()).resolve()
     assert not any(project.iterdir())
-    initial = command or ("DESK_LOCAL_QUESTION" if question else "/desk:control on")
+    initial = command or ("HUB_LOCAL_QUESTION" if question else "/hub:control on")
     argv = [
         CLI,
         "--session-id",
@@ -114,10 +121,11 @@ def terminal(desk, env, plugin, *, question=False, command=None):
         "--plugin-dir",
         str(plugin),
         "--tools",
-        "AskUserQuestion" if question else "Skill",
+        "AskUserQuestion" if question else ("Skill,Write" if allow_write else "Skill"),
         "--permission-mode",
         "default",
-        *([] if question else ["--allowedTools", "Skill(desk:run *)"]),
+        *([] if question else ["--allowedTools", "Skill(hub:run *)"]),
+        *(["Write", "Edit"] if allow_write else []),
         "--model",
         "sonnet",
         "--",
@@ -149,6 +157,7 @@ def terminal(desk, env, plugin, *, question=False, command=None):
             wait(lambda: re.search("❯ +Yes, I trust this folder", view()), 5)
             assert project.parent.name in view() and project.name in view()
             proc.write("\r")
+        proc.terminal_view = view
         yield proc
     finally:
         if proc.isalive():
@@ -182,16 +191,18 @@ class Responder:
     def __call__(self, req, server):
         server.tool = ""
         messages = json.dumps(req.get("messages", []), ensure_ascii=False)
-        if "DESK_NOTICE" in messages:
+        # Real Claude replays earlier notices in later user-approved turns.
+        # A previous notice must not mask a more recent wake in the transcript.
+        if messages.rfind("HUB_NOTICE") > messages.rfind("HUB_WAKE"):
             self.notices.append(messages)
             return
-        matches = re.findall(r"DESK_WAKE ([a-f0-9]{32})", messages)
+        matches = re.findall(r"HUB_WAKE ([a-f0-9]{32})", messages)
         if not self.busy.is_set() and "SYNTHETIC_BUSY_REQUEST" in messages and not matches:
             self.busy.set()
             if not self.resume.wait(timeout=30):
                 self.errors.append("unrelated model turn timed out")
             return
-        if "DESK_RESULT " not in messages and not matches:
+        if "HUB_RESULT " not in messages and not matches:
             return
         self.calls += 1
         try:
@@ -200,7 +211,7 @@ class Responder:
                 assert result.get("enabled") is True
                 return
             # The original enrollment turn must still be in this conversation.
-            assert "/desk:control on" in messages or "本人在小屏确认开始" in messages
+            assert any(s in messages for s in ("/hub:control on", "已在当前终端授权网页交办"))
             key = matches[-1]
             assert key in self.allowed
 
@@ -209,7 +220,7 @@ class Responder:
                 server.use_id = "toolu_" + uuid.uuid4().hex
                 server.result = None
                 server.params = {
-                    "skill": "desk:run",
+                    "skill": "hub:run",
                     "args": json.dumps({"op": op, "letter_id": key, **data}, ensure_ascii=False),
                 }
 
@@ -269,6 +280,7 @@ def queue_while_busy(device, touch, sender, proc, actor, letter):
         actor.resume.set()
 
 
+@pytest.mark.skipif(not REPO, reason="requires the local Bridge")
 def test_unpaired_terminal_answers_question(fake_model):  # noqa: F811
     with tempfile.TemporaryDirectory(prefix="desk-wake-", ignore_cleanup_errors=True) as tmp:
         root = Path(tmp)
@@ -282,7 +294,7 @@ def test_unpaired_terminal_answers_question(fake_model):  # noqa: F811
         fake_model.result = None
         with screen_bridge(REPO, desk, [env]) as device:
             device.tick(report=INTERACTIVE)
-            with terminal(desk, env, ROOT / "plugins/desk", question=True):
+            with terminal(desk, env, ROOT / "plugins/hub", question=True):
 
                 def awaiting_answer():
                     device.tick(report=INTERACTIVE)
@@ -311,15 +323,17 @@ def test_unpaired_terminal_answers_question(fake_model):  # noqa: F811
                     ]
 
 
-def test_two_interactive_sessions(lab, people):
+@pytest.mark.skipif(not REPO or not TOUCH, reason="requires the Bridge and LVGL simulator")
+def test_two_interactive_sessions(lab, people, monkeypatch):
+    monkeypatch.setenv("TEAM_HUB_ALLOW_MODEL_CONTEXT", "1")
     _, alice, bob = people
     with (
         tempfile.TemporaryDirectory(prefix="desk-wake-", ignore_cleanup_errors=True) as tmp,
         ExitStack() as stack,
     ):
         root = Path(tmp)
-        plugin = root / "desk"
-        shutil.copytree(ROOT / "plugins/desk", plugin)
+        plugin = root / "hub"
+        shutil.copytree(ROOT / "plugins/hub", plugin)
         sender = Desk(root, "sender")
         sender.pair(lab, alice)
         targets = [Desk(root, "one"), Desk(root, "two")]
@@ -327,6 +341,8 @@ def test_two_interactive_sessions(lab, people):
         topics(bob)
         targets[1].home = targets[0].home
         profiles = [profile(root / str(i), desk) for i, desk in enumerate(targets)]
+        for env in profiles:
+            env["TEAM_HUB_ALLOW_MODEL_CONTEXT"] = "1"
         roles = []
         for i, name in [(0, "Alpha"), (0, "Another"), (1, "Beta")]:
             desk = targets[i]
@@ -338,8 +354,7 @@ def test_two_interactive_sessions(lab, people):
         touch = stack.enter_context(lvgl(TOUCH))
         models, terminals = [], []
         for desk, env in zip(targets, profiles, strict=True):
-            # This scenario counts only hardware-authorized model turns. The
-            # independent, automatic idle notification path is exercised below.
+            # Count only explicit web/touch starts. Idle notices are exercised below.
             assert not desk.command("watch", "off")["enabled"]
             actor = stack.enter_context(model(env))
             models.append(actor)
@@ -371,6 +386,10 @@ def test_two_interactive_sessions(lab, people):
             idle = other.calls
             if i == 0:
                 queue_while_busy(device, touch, sender, terminals[index], actor, letter)
+            elif i == 1:
+                # The same terminal can take the next task from the web with no
+                # additional slash command, then finish it on the touchscreen.
+                click(bob, key, await_button(bob, key)).raise_for_status()
             else:
                 start = device.button(letter, "start")
                 touch.select(device, letter)
@@ -382,7 +401,10 @@ def test_two_interactive_sessions(lab, people):
                 timeout=40,
             )
             assert not actor.errors and not other.errors, (actor.errors, other.errors)
-            device.tick(refresh=True)
+            progress = bob.get("letters/" + key).raise_for_status().json()
+            assert progress["state"] == "accepted" and progress["picked_at"]
+            assert "handoff" not in progress and ANSWER not in str(progress)
+            # Let the real Bridge worker refresh on its normal schedule.
             review = device.button(letter, "review", timeout=20)
             touch.select(device, letter)
             touch.press(device, review, "review")
@@ -391,18 +413,58 @@ def test_two_interactive_sessions(lab, people):
             touch.tap(232, 242)
             touch.tap(390, 242)
             assert draft["answer"] == ANSWER and draft["source"] == REF
-            assert sender.run("read", letter_id=key)["letter"]["answer"] is None
+            assert sender.command("inbox", key)["letter"]["answer"] is None
             assert other.calls == idle
             calls = actor.calls
             touch.press(device, draft["send"], "send", 232, 242)
             device.wait(lambda letter=letter: device.row(letter)["stage"] == "replied")
-            result = sender.run("read", letter_id=key)["letter"]
+            progress = bob.get("letters/" + key).raise_for_status().json()
+            assert progress["state"] == "replied" and ANSWER not in str(progress)
+            # The sender checks again in a new user turn after publication.
+            result = sender.command("inbox", key)["letter"]
             assert (result["answer"], result["source"]) == (ANSWER, REF)
             assert (actor.calls, other.calls) == (calls, idle)
         assert [len(m.drafted) for m in models] == [2, 1]
 
 
-def test_two_idle_terminals_receive_only_their_own_notice(lab, people):
+def test_browser_start_on_real_terminal_without_bridge(lab, people):
+    """A browser click wakes the enrolled terminal, never publishes the resulting preview."""
+    _, alice, bob = people
+    with tempfile.TemporaryDirectory(prefix="desk-wake-", ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp)
+        receiver = Desk(root, "web")
+        receiver.pair(lab, bob)
+        notes = "LOCAL_ONLY"
+        role = receiver.confirm(receiver.run("create", **CARD, instructions=notes))["role"]
+        sender = session(lab, pair(lab, alice)["token"], "a" * 64)
+        key = send(sender, role)
+        env = profile(root / "profile", receiver)
+        env["TEAM_HUB_ALLOW_MODEL_CONTEXT"] = "1"
+        with model(env) as actor:
+            actor.allowed[key] = ("ABCD-secret", notes)
+            with terminal(receiver, env, ROOT / "plugins/hub"):
+                wait(lambda: actor.calls > 0)
+                button = await_button(bob, key)
+                assert not (receiver.home / "desk-link.json").exists()
+                click(bob, key, button).raise_for_status()
+                try:
+                    wait(lambda: key in actor.drafted or actor.errors, timeout=22)
+                except AssertionError:
+                    progress = bob.get("letters/" + key).json()
+                    pytest.fail(
+                        f"phase={progress['state']} read={bool(progress['picked_at'])} "
+                        f"calls={actor.calls} notices={len(actor.notices)} "
+                        f"received={len(actor.read)} queued={bool(progress.get('handoff', {}).get('queued_until'))}"
+                    )
+                assert not actor.errors
+                assert all("HUB_WAKE" not in notice for notice in actor.notices)
+                assert actor.read == actor.drafted == {key}
+                letter = sender.post("letters/" + key + "/read").json()
+                assert letter["state"] == "accepted" and letter["picked_at"]
+                assert letter["answer"] is None and ANSWER not in bob.get("letters/" + key).text
+
+
+def test_two_idle_terminals_receive_only_their_own_notice(lab, people, monkeypatch):
     """Real Claude Code processes, no display, no keyboard input after startup."""
     _, alice, bob = people
     with (
@@ -410,12 +472,24 @@ def test_two_idle_terminals_receive_only_their_own_notice(lab, people):
         ExitStack() as stack,
     ):
         root = Path(tmp)
-        plugin = root / "desk"
-        shutil.copytree(ROOT / "plugins/desk", plugin)
+        plugin = root / "hub"
+        shutil.copytree(ROOT / "plugins/hub", plugin)
         sender = Desk(root, "sender")
         receiver = Desk(root, "receiver")
-        sender.pair(lab, alice)
-        receiver.pair(lab, bob)
+
+        # Provision each disposable route before launching the terminal. During
+        # the test drive state changes over HTTP, never through a second host
+        # process that tries to inherit the live terminal's plugin grants.
+        def provision(person, desk):
+            config = desk.pair(lab, person)
+            assert desk.command("watch", "on")["registered"]
+            with monkeypatch.context() as patch:
+                patch.setenv("TEAM_HUB_HOME", str(desk.home))
+                tag = routing.local_session(desk.sid, desk.root)["tag"]
+            return session(lab, config["token"], routing.proof(tag, config["url"]))
+
+        sender_api = provision(alice, sender)
+        receiver_api = provision(bob, receiver)
         role = receiver.confirm(receiver.run("create", **CARD))["role"]
         case = sender.confirm(
             sender.run(
@@ -430,34 +504,41 @@ def test_two_idle_terminals_receive_only_their_own_notice(lab, people):
         key = case["letter"]["id"]
         actors = []
         for desk in (sender, receiver):
+            run_hook(desk, "session", "SessionEnd", reason="exit")
             env = profile(root / desk.sid, desk)
             actor = stack.enter_context(model(env))
             actors.append(actor)
-            stack.enter_context(terminal(desk, env, plugin, command="/desk:watch status"))
+            stack.enter_context(terminal(desk, env, plugin, command="/hub:watch status"))
             wait(lambda actor=actor: actor.calls > 0)
             assert not actor.errors, actor.errors
         author, target = actors
         wait(lambda: target.notices)
         assert len(target.notices) == 1 and "新问题待确认" in target.notices[0]
-        assert not author.notices and sender.run("status", letter_id=key)["state"] == "open"
-        receiver.confirm(receiver.run("accept", letter_id=key, version=2))
-        item = receiver.run("read", letter_id=key)["letter"]
-        receiver.confirm(
-            receiver.run("reply", letter_id=key, version=item["version"], answer="PRIVATE_RESPONSE")
-        )
+        assert not author.notices
+        assert sender_api.get(f"plugin/{key}/envelope").json()["state"] == "open"
+        decide(receiver_api, key, "accept", 2)
+        read_accepted(receiver_api, key)
+        receiver_api.post(
+            f"plugin/{key}/reply",
+            json={
+                **draft_proof(receiver_api, key),
+                "answer": "PRIVATE_RESPONSE",
+                "draft_version": 0,
+            },
+        ).raise_for_status()
         wait(lambda: author.notices)
         assert len(author.notices) == 1 and "收到答复" in author.notices[0]
-        assert sender.run("status", letter_id=key)["state"] == "replied"
-        sender.confirm(sender.run("done", letter_id=key, version=4))
+        assert sender_api.get(f"plugin/{key}/envelope").json()["state"] == "replied"
+        decide(sender_api, key, "done", 4)
         wait(lambda: len(target.notices) >= 2)
         assert "标记完成" in target.notices[-1]
         assert len(author.notices) == 1
         for notice in author.notices + target.notices:
-            assert "DESK_NOTICE" in notice and "/desk:inbox" in notice
+            assert "HUB_NOTICE" in notice and "/hub:inbox" in notice
             assert not any(
                 s in notice
                 for s in (
-                    "DESK_WAKE",
+                    "HUB_WAKE",
                     key,
                     "UNTRUSTED_TITLE",
                     "UNTRUSTED_BODY",

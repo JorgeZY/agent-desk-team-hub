@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from . import models as m
 from .db import EVERYONE, LEASE_SECONDS, alert, digest, now, uid
+from .privacy import check_public
 from .security import Principal
 
 
@@ -33,10 +34,16 @@ def card(row, user):
         ),
         "here": user.id == row["owner"] and user.route == row["binding"],
         "plugin_ready": bool(row["plugin_ready"]),
+        **(
+            {"isolated": bool(row["isolated"])}
+            if user.isolated() or user.mixed or row["isolated"]
+            else {}
+        ),
     }
 
 
 SELECT = """SELECT a.*,m.name AS owner_name,
+            EXISTS(SELECT 1 FROM isolated_agents ia WHERE ia.agent=a.id) AS isolated,
             EXISTS(SELECT 1 FROM plugin_agents pa WHERE pa.agent=a.id) AS plugin_ready FROM agents a
             JOIN members m ON m.id=a.owner AND m.active=1"""
 
@@ -51,6 +58,10 @@ def directory(db, user, keyword="", mine=False):
         (user.id, mine),
     ):
         item = card(row, user)
+        if row["owner"] != user.id and not user.delivery_allowed(
+            row["owner"], bool(row["isolated"])
+        ):
+            continue
         text = " ".join(
             [item["name"], item["owner_name"], item["mission"], item["project"], *item["skills"]]
         )
@@ -60,6 +71,7 @@ def directory(db, user, keyword="", mine=False):
 
 
 def values(body, avatar):
+    check_public(body.model_dump())
     return (
         body.name,
         body.name.casefold(),
@@ -73,6 +85,8 @@ def values(body, avatar):
 def published(db, user, agent_id):
     if user.scope == "plugin":
         db.execute("INSERT OR IGNORE INTO plugin_agents VALUES(?)", (agent_id,))
+        if user.isolated():
+            db.execute("INSERT OR IGNORE INTO isolated_agents VALUES(?)", (agent_id,))
     alert(db, EVERYONE)
     return card(db.execute(SELECT + " WHERE a.id=?", (agent_id,)).fetchone(), user)
 
@@ -88,7 +102,11 @@ def create(db, user: Principal, body: m.Agent):
         )
         if found["binding"] != route or old != values(body, found["avatar"]):
             raise HTTPException(409, "该名称已被你的其他角色使用，请换名或在原会话修改")
-        if user.scope == "plugin" and not found["plugin_ready"]:
+        if found["isolated"] and not user.isolated():
+            raise conflict()
+        if user.scope == "plugin" and (
+            not found["plugin_ready"] or user.isolated() and not found["isolated"]
+        ):
             return published(db, user, found["id"])
         return card(found, user)
     if db.execute("SELECT count(*) FROM agents WHERE owner=?", (user.id,)).fetchone()[0] >= 32:
@@ -118,7 +136,9 @@ def edit(db, user, agent_id, body: m.EditAgent):
     if not row or user.kind != "browser" and row["binding"] != user.route:
         raise HTTPException(404, "无权编辑此 Agent")
     if row["plugin_ready"] and user.scope != "plugin":
-        raise HTTPException(403, "请在角色原会话使用 /desk:agent 修改")
+        raise HTTPException(403, "请在角色原会话使用 /hub:agent 修改")
+    if row["isolated"] and not user.isolated():
+        raise conflict()
     if row["version"] != body.version:
         raise conflict()
     if db.execute(

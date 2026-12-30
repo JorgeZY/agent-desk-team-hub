@@ -1,4 +1,4 @@
-"""The default desk plugin without account pairing or any user-level hook registration."""
+"""The default hub plugin without account pairing or any user-level hook registration."""
 
 import json
 import os
@@ -16,7 +16,7 @@ from desk_screen import screen_bridge
 
 REPO = os.getenv("TEAM_HUB_DESK_REPO")
 NODE = shutil.which("node")
-ROOT = Path(__file__).parents[1] / "plugins/desk"
+ROOT = Path(__file__).parents[1] / "plugins/hub"
 HOOKS = json.loads((ROOT / "hooks/hooks.json").read_bytes())["hooks"]
 INTERACTIVE = b"DESK/1 PSRAM=1 LIVE=1 INTERACTION=1\n"
 SID = str(uuid.uuid4())
@@ -41,17 +41,21 @@ ASK = {
 }
 
 
-def handlers(event, tool=""):
+def handlers(event, tool="", *, guard=False):
     return [
         h
         for group in HOOKS.get(event, [])
         if re.search(group.get("matcher", ""), tool)
         for h in group["hooks"]
+        if ("bin/guard.mjs" in h["args"][0]) == guard
     ]
 
 
 def test_exact_hook_budget_and_filters():
-    assert sum(len(g["hooks"]) for groups in HOOKS.values() for g in groups) == 13
+    assert sum(len(g["hooks"]) for groups in HOOKS.values() for g in groups) == 15
+    for tool in ("Read", "Write", "Bash", "Skill", "AskUserQuestion", "mcp__test__Read", "Other"):
+        (gate,) = handlers("PreToolUse", tool, guard=True)
+        assert not gate.get("async") and gate["onFailure"] == "block"
     assert not set(HOOKS) & {
         "SubagentStart",
         "SubagentStop",
@@ -59,8 +63,13 @@ def test_exact_hook_budget_and_filters():
         "PostCompact",
         "Notification",
     }
+    assert handlers("UserPromptExpansion", "hub:delegate")[0]["onFailure"] == "block"
+    assert not handlers("UserPromptSubmit")[0].get("onFailure")
+    assert not handlers("StopFailure")[0].get("async")
+    start, _ = handlers("SessionStart")
+    assert "bin/start.mjs" in start["args"][0] and not start.get("async")
     for event in ("SessionStart", "Stop"):
-        (hook,) = handlers(event)
+        hook = handlers(event)[-1]
         assert hook["asyncRewake"] and "wake.mjs" in hook["args"][0]
     for tool in ("Read", "Write", "Edit", "Bash", "PowerShell", "AskUserQuestion"):
         asking = tool == "AskUserQuestion"
@@ -91,12 +100,15 @@ def local(tmp_path):
     with screen_bridge(REPO, desk, [profile]) as screen:
         screen.tick(report=INTERACTIVE)
         yield screen, profile
-    assert not desk.home.exists()
+    # A standalone /hub:device writes only the local turn guard, never a pairing.
+    assert all(
+        p.is_relative_to(desk.home / "plugin/turns") for p in desk.home.rglob("*") if p.is_file()
+    )
 
 
 def run(profile, event, **fields):
     field = "command_name" if event == "UserPromptExpansion" else "tool_name"
-    (hook,) = handlers(event, fields.get(field, ""))
+    hook = handlers(event, fields.get(field, ""))[-1]
     data = {
         "session_id": SID,
         "prompt_id": TURN,
@@ -165,11 +177,12 @@ def test_usb_approval_answer_handoff_and_private_snapshot(local):
     status = run(
         env,
         "UserPromptExpansion",
-        command_name="desk:device",
+        prompt_id=str(uuid.uuid4()),
+        command_name="hub:device",
         command_source="plugin",
         expansion_type="slash_command",
     )
-    info = json.loads(status["additionalContext"].removeprefix("DESK_RESULT "))
+    info = json.loads(status["additionalContext"].removeprefix("HUB_RESULT "))
     assert info["session_mode"] == "interaction" and info["touch_approvals"]
     assert not info["user_plugin"] and not info["claude_history"]
     assert run(env, "UserPromptSubmit") is None

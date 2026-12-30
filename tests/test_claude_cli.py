@@ -41,10 +41,10 @@ class Model(BaseHTTPRequestHandler):
         if getattr(state, "plugin", False):
 
             def scan(value):
-                if isinstance(value, str) and "DESK_RESULT {" in value:
+                if isinstance(value, str) and "HUB_RESULT {" in value:
                     with suppress(ValueError):
                         state.desk_result = json.JSONDecoder().raw_decode(
-                            value.rsplit("DESK_RESULT ", 1)[1]
+                            value.rsplit("HUB_RESULT ", 1)[1]
                         )[0]
                 elif isinstance(value, list):
                     for item in value:

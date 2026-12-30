@@ -1,128 +1,197 @@
-# TeamHub 0.10 的 HTTP 与数据边界
+# TeamHub HTTP API
 
-API 前缀为 `/api/v1`，机器可读定义见 `/api/openapi.json`，探活使用 `GET /healthz`。Hub 是单 worker 的 FastAPI 服务。一个团队使用一个本地 SQLite WAL 卷。API 负责账号、路由、投递与版本一致性，不调用模型、不访问个人文件和串口。WebSocket 只是刷新通知。
+接口前缀为 `/api/v1`。运行中的 Hub 提供 `GET /api/openapi.json` 查看请求结构，`GET /healthz` 探活。以下路径均省略接口前缀，除非另有说明。Hub 负责账号、名片、任务路由和投递，模型在成员自己的 Claude Code 中运行。
 
-## 身份
+## 身份与请求
 
-| 调用方 | 如何识别 | 能力 |
+| 身份 | 凭据 | 范围 |
 | --- | --- | --- |
-| 网页 | `desk_session` Cookie，7 天、HttpOnly、SameSite=Strict，固定 HTTPS 源加 Secure | 账号、成员、邀请、设备授权。仅本人参与的插件任务进度和公开角色资料。旧信件沿用旧流程 |
-| Claude Code 插件 | `Authorization: Bearer plug_…`，90 天，项目请求另带 `X-Desk-Session` | 浏览目录、管理当前会话角色、查收信封、按路由投递已确认的操作 |
-| 小屏 Bridge | `Authorization: Bearer screen_…`，独立 90 天授权，关联同一份插件连接 | 仅 `GET /desk`。只能查看本人的待办和另行授权的标题、进度、对方姓名、角色与公开介绍。无法查看问题正文、答复、完整名片或做决定 |
-| 兼容客户端 | `Authorization: Bearer desk_…`，部分旧操作另带会话凭证 | 仅旧协作流程。不能作为插件或小屏使用 |
+| 浏览器 | `desk_session` Cookie，7 天，HttpOnly、SameSite=Strict，固定 HTTPS 源加 Secure | 资料、目录、邀请、设备授权、本人进度提醒和单条交办 |
+| 插件 | `Authorization: Bearer plug_…`，90 天 | 管理项目角色、委派和查收。项目操作还需 `X-Desk-Session` |
+| 小屏 Bridge | `Authorization: Bearer screen_…`，90 天，隶属于一份插件连接 | 只读 `GET /desk`，详情须单独授权 |
+| 兼容客户端 | `Authorization: Bearer desk_…` | 旧协作流程，不能使用插件或小屏的专属接口 |
 
-会话凭证为 64 个小写十六进制字符，派生规则见[会话路由](SESSION_ROUTING.md)。有 Authorization 时不回退到网页 Cookie。写请求要求 `X-Desk: 1`，有正文时使用 `application/json`，上限 32768 字节。网页同源，WebSocket 使用 Origin 与浏览器 Cookie。禁止把凭据放在 URL、日志、模型参数或 Hook 输出中。
+- 0.14.0 的插件配对发起、领取及插件令牌请求需要 `X-Desk-Protocol: 2`。旧协议返回 426，撤销自身连接仍可用。该字段用于版本检查，不能代替身份认证。浏览器、小屏令牌和原有个人客户端使用各自的权限。
+- `X-Desk-Session` 为 64 个小写十六进制字符，见[会话路由](SESSION_ROUTING.md#插件如何绑定)。指定 Authorization 后不会退回浏览器 Cookie。
+- 除 GET、HEAD 外的请求须带 `X-Desk: 1`。有正文时使用 `application/json`，上限 32768 字节。网页验证同源。请勿将凭据放进 URL、日志、模型参数或 Hook 输出。
+- 成员、角色、问题和凭据 ID 为 32 个小写十六进制字符。时间使用 UTC Unix 秒。版本和 ID 取自实际响应。
 
-## 账户、成员与邀请
-
-下表路径均省略 `/api/v1`。成员 ID、信件 ID、凭据 ID 均为 32 个小写十六进制字符。时间使用 UTC Unix 秒。
+## 账号、成员与邀请
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /setup` | `{first,me}`。未登录时 `me=null`，不会返回建镇码 |
-| `POST /join` | 提交 `code,handle,password` 和完整资料。第一个账号需要建镇码，之后必须使用单次邀请。成功写浏览器会话 |
-| `POST /login`、`POST /logout` | 登录名和密码换取 Cookie，或注销当前会话 |
-| `POST /password` | `current,password`，成功后旧会话和个人令牌全部失效，当前浏览器获得新会话 |
-| `GET /me`、`PUT /me` | 读取本人资料，更新需要 `version,name,avatar`。个人令牌只能读取公开字段 |
-| `GET /members?q=小林` | `{self,members}`。按显示名搜索。浏览器可看到停用成员以解释旧记录。找项目、Agent 或专长用 `/agents` |
-| `GET /tokens`、`POST /tokens`、`DELETE /tokens/{id}` | 列出个人连接及 scope、parent、seen。仅旧版创建用 `{"label":"办公电脑"}`。明文只在创建响应返回一次 |
-| `GET /invites`、`POST /invites`、`DELETE /invites/{id}` | 管理员创建 `{"count":14}`。一次 1–20 份，同时最多 50 份待用邀请，有效期 7 天 |
-| `POST /members/{id}/disable` | 管理员停用普通成员，撤销会话和令牌，取消尚未寄出、待确认或已确认处理的信件 |
+| `GET /setup` | 返回 `{first,me}`，未登录时 `me=null`。建镇码只可在服务器本地获取 |
+| `POST /join` | 提交 `code,handle,password,name,avatar`。首个账号使用建镇码，其他账号使用一次性邀请码。成功后写入 Cookie |
+| `POST /login`、`POST /logout` | 用 `handle,password` 登录，或注销当前浏览器 |
+| `POST /password` | 提交 `current,password`。撤销原有会话与个人令牌，当前浏览器获得新会话 |
+| `GET /me`、`PUT /me` | 读取本人资料，网页更新时提交 `version,name,avatar` |
+| `GET /members?q=小林` | 按显示名查找，返回 `{self,members}`。网页保留停用成员以解释历史记录 |
+| `GET /invites`、`POST /invites`、`DELETE /invites/{invite_id}` | 管理员一次创建 1–20 份邀请，如 `{"count":2}`。最多 50 份待用，7 天有效 |
+| `POST /members/{member}/disable` | 管理员停用普通成员，撤销登录和令牌，取消未寄出、待确认或处理中的问题 |
 
-`GET /assets/companions.js`、`/assets/avatar.mjs` 和 `/assets/looks.mjs` 分别提供公开伙伴模板、头像编解码器与造型目录。目录使用市场包内的 `plugins/desk/lib/looks.json`，Hub 只输出这些公开数据。不会开放插件本地文件加载器、个人配置或其他插件脚本。
+登录名 2–32 位，英文字母或数字开头，可含 `_.-`，不区分大小写。密码 10–128 字符。显示名最多 20 字。成员公开字段为 `id,name,avatar,active,version`。项目别名、职责和专长属于 Agent。
 
-资料示例为 `{"name":"小林","avatar":"raccoon"}`。登录名 2–32 位，字母或数字开头，可含 `_.-`，不区分大小写。显示名最多 20 字。浏览器和原生插件看到的成员公开字段只含 `id,name,avatar,active,version`。旧账号中的个人标签留给兼容客户端。项目、职责和专长归 Agent。参见[像素规范](AVATAR.md)。
+## 配对与连接
 
-资料与 Agent 的 `avatar` 都是字符串。0.10.0 兼容 6 个动物名和 256 位小写十六进制图案，新增 `look1-` 加 9 位造型索引，以及 1024 或 4096 位的像素网格。自选调色板追加 `~` 和 1 至 63 组六位小写 RGB。整个字段最多 4475 字符。下标越界、尺寸错误或空白图会返回 422。文件、嵌套的造型 JSON 和外部图片地址不属于 HTTP 请求格式。
-
-## 配对、凭据与硬件
-
-| 方法与路径 | 行为 |
+| 方法与路径 | 说明 |
 | --- | --- |
-| `GET /plugin/marketplace.zip` | 仅已登录浏览器，返回由 [文件白名单](../hub/marketplace.py) 生成的个人插件市场包，内容相同且不含账号、密钥、服务端源码和数据库 |
-| `POST /pair/start` | 无需登录，返回 `{code,claim,expires}`。8 位码交本人，随机 claim 留在插件，5 分钟有效。Hub 只存两者摘要 |
-| `POST /pair/approve` | 登录网页用 `{"code":"ABCD2345","with_desk":true,"with_topics":true}` 确认。两项授权默认关闭，显示问题详情要求先连接设备。只能认领一次，领取前注销浏览器会撤销待配对记录 |
-| `POST /pair/claim` | 插件提交 `{"claim":"…"}`，未确认返回 `{"pending":true}`。确认后一次性返回 `token,member,connection`，勾选才含 `screen` |
-| `DELETE /plugin/connection` | 由本机带路由插件凭据撤销自身。网页也可在 `DELETE /tokens/{id}` 断开。撤销父连接同时撤销小屏，可单独撤销小屏 |
-| `PUT /tokens/{id}/topics` | 仅本人网页可对自己的只读设备凭据提交 `{"enabled":true}` 或 `{"enabled":false}`。撤销凭据会级联移除授权 |
-| `GET /desk` | 基础摘要 `{"team":{"v":1,"owner":{…},"pending":3,"slots":[…]}}`。旧设备和兼容网页最多 2048 字节、三项待办。只读凭据读取时更新 `seen` |
-| `POST /plugin/desk` | 仅带原会话证明的插件可提交 `{"stream":"16位小写十六进制"}`。校验本人同一连接下的有效小屏、详情开关和投影。仅返回最近 6 条来信中的可操作子集 `items[]`，字段 `id,agent,key,version,stage,expires`。不返回标题、正文、姓名或草稿 |
-| `PUT /plugin/avatar` | 本人插件确认后提交 `avatar,version`，只修改自己的头像并递增资料版本，返回 `name,avatar,version`。不会修改 Agent |
+| `GET /plugin/marketplace.zip` | 所有已登录成员下载同一个[统一市场包](../hub/marketplace.py)。响应使用 `private, no-store` |
+| `POST /pair/start` | 无需登录，返回 `{code,claim,expires,protocol}`。8 位配对码交本人，`claim` 留在插件，5 分钟有效 |
+| `POST /pair/approve` | 登录网页提交 `{"code":"ABCD2345","with_desk":true,"with_topics":true}`。两个开关默认关闭，详情要求已连接设备 |
+| `POST /pair/claim` | 插件提交 `{"claim":"…"}`。未确认时返回 `{"pending":true,"protocol":"2"}`。复核登录、成员、模式代次和小屏授权后一次性返回 `token,member,connection,protocol`，按授权附加 `screen` |
+| `GET /tokens`、`DELETE /tokens/{token_id}` | 本人查看或撤销连接。可单独撤销小屏，撤销插件时关联小屏一同失效 |
+| `PUT /tokens/{token_id}/topics` | 本人网页提交 `{"enabled":true}` 或 `{"enabled":false}`，切换指定小屏的详情授权 |
+| `DELETE /plugin/connection` | 已配对插件带会话凭证断开自身 |
 
-已单独授权的 `screen_` 凭据发送 `X-Desk-Feed: 2` 才获得 `team.feed`。默认整个响应不超过 12288 字节。`in` 和 `out` 各取最近变更的 6 条已发问题，保留终态，排除草稿。行字段为 `key,peer,agent,avatar,topic,stage`。`peer` 对收到的问题是提问人，对发出的问题是接收人。`agent` 保留提问当时的角色名。同时带 `X-Desk-Details: 1` 时，每行可带 `mission`，取自提问时的公开职责，最多 240 字，此时整个响应不超过 24576 字节。缺少介绍时省略。两个请求头都不授予权限。`stage` 为 `open,accepted,working,replied,done,declined,cancelled,expired` 之一，`working` 由 `accepted` 加 `picked_at` 推导。`stream,notice,key` 为只用于显示和去重的标记，不可用于查询信件。字段验证、降级和通知逻辑见[硬件协议](AGENT_DESK.md)。
+领取前注销批准配对的浏览器会撤销待配对记录。单个账号最多保留 8 份有效插件连接。
 
-### 来访者形象
+## 协作模式
 
-只读 `screen_` 凭据另带 `X-Desk-Portraits: 1` 后，指定了 Agent 的摘要和问题行可带以下字段。单独发送这个请求头不会开启标题、介绍或提醒。未协商时沿用原字段与字节上限。
+[实时策略](../hub/modes.py)由 Hub 在每次业务操作的数据库事务内校验。个人模式只接受网页登录，策略管理还需管理员身份。浏览器的 `/me` 提供只读的 `isolated`、`mode_forced` 和 `mode_epoch`。所有写请求照常携带 `X-Desk: 1`。
 
-| 字段 | 收到的问题 | 发出的问题 |
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /security/mode` | 本人的 `member,mode,preference,forced,member_forced,team_forced,deployment_forced,revision,team_revision,epoch,mixed,pending` |
+| `PUT /security/mode` | 提交本人 `{member,mode,revision,team_revision}`，模式为 `ordinary` 或 `isolated`。强制期间拒绝更改 |
+| `GET /security/policies` | 管理员查询全员策略和在用成员列表 |
+| `PUT /security/policies` | 管理员提交 `{forced,revision}`，使用 `team.revision`，对现有和后续成员生效 |
+| `PUT /security/policies/{member}` | 管理员提交 `{forced,revision,team_revision}`，使用目标成员及全员策略版本 |
+| `GET /plugin/mode` | 已配对插件查询 `{member,connection,isolated,epoch,protocol}`，不含角色或正文 |
+
+写入时版本不一致返回 409。重复写入当前选择不增加代次。有效模式变化会递增成员的 `epoch` 和插件角色版本。统一插件将当前代次写入 `X-Desk-Mode`，服务端拒绝旧代次的操作。代次为 0 也必须携带。查询 `/me`、`/plugin/mode` 和撤销自身连接无需提供代次。网页问答摘要与插件信封可返回 `delivery_hold`，分别用 `isolation_required`、`peer_suspended`、`mode_changed` 提示本人恢复隔离、等待对方或重新核对策略。暂停信件不提供接单操作和小屏详情。受保护的旧信不会交给普通取件入口。
+
+## 独立审核授权
+
+统一入口包含以下接口。受保护成员不走普通插件的目录、交办或取件入口。原配对码只能批准新连接，审核码只允许为指定连接申请审核权限。接口详见[授权实现](../isolation/authorization.py)和[签名操作](../isolation/server.py)。
+
+| 请求 | 身份与结果 |
+| --- | --- |
+| `GET /isolation/transition` | 本人网页查看模式、停收、未完问答数、已授权小屏数与本人角色。无信件正文、凭据或路由 |
+| `POST /isolation/request` | 受保护成员的插件连接申请一次审核码和领取凭据，限时 5 分钟 |
+| `POST /isolation/inspect` | 本人网页提交 `code`，核对 `purpose=review`、连接编号、名称、创建时间与审核期限 |
+| `POST /isolation/approve` | 本人网页明确提交 `code,connection,purpose=review`，绑定当前登录。退出该登录即撤销 |
+| `POST /isolation/authorize` | 原连接凭 `claim` 领取一次内存密钥，最长 8 小时。新授权替换本连接旧授权 |
+| `POST /isolation/action` | 审核终端提交 `payload,signature`。复核身份、登录、原路由、任务、版本、时限并核销单次操作。同一成员、路由和信件跨连接只认最新起草许可 |
+
+审核载荷协议为 `teamhub-review-v2`。`authorize_model` 只提交本次起草类型、输入摘要和关联版本等元数据。Hub 复查当前参与者、任务和最新起草许可，返回与签名绑定的单次票据。`redeem_model` 携同一组元数据和票据，在新事务中再次检查，成功才提交本次外发决定。票据最长 5 秒，兑换不延长有效期。终端要求兑换与本机复核在 1 秒内完成，检查证明、实际输入、词表、摘录和急停后才可请求供应商。对外发布仍要另行确认。
+
+## 名片与头像
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /agents` | 返回 `{self,agents}`，支持 `q` 和 `mine=true`。插件在本机匹配名片。`here` 表示属于当前路由，`plugin_ready` 表示已接入插件，`paused` 表示暂停接收 |
+| `POST /agents` | 在当前会话创建。必填 `name,mission,skills`，可选 `project,avatar`。同一成员名下名称唯一，最多 32 个角色 |
+| `PUT /agents/{agent_id}` | 完整名片加 `version,paused`。插件角色只能在原会话更新 |
+| `PUT /plugin/avatar` | 提交 `avatar,version`，仅更新本人头像，返回 `name,avatar,version` |
+
+角色名 1–20 字，职责 1–240 字，专长 1–8 项且每项最多 16 字。项目别名最多 32 字，不接受路径分隔符。插件默认生成独立的随机伙伴。
+
+`avatar` 接受预设键、256 位十六进制图案、`look1-` 加 9 位造型索引，或 1024、4096 字符的像素网格。自由像素可附加 `~` 和 1–63 组六位小写 RGB。整个字段最多 4475 字符。PNG 和造型 JSON 在本机转换后再提交，见[格式说明](AVATAR.md)。网页另从站点根路径读取 `/assets/companions.js`、`/assets/avatar.mjs` 和 `/assets/looks.mjs`。
+
+## 委派与答复
+
+插件预览和确认码留在个人电脑。Hub 信任插件已完成人工确认，并在写事务中独立核验身份、绑定、版本和截止时间。下表版本号为同一问题的示例。
+
+Hub 在写入及发布前检查 `topic`、`question`、`answer` 和 `source`，公开角色名片也检查文字字段。命中[敏感信息规则](SESSION_ROUTING.md#敏感信息检查)时返回 HTTP 422，仅提示字段与类别，事务回滚。请修改后重新预览，客户端不得原样重试。普通身份验证、邀请和配对请求不走问答检查。
+
+| 阶段 | 请求 | 结果 |
 | --- | --- | --- |
-| `peer` | 发起账号的当前显示名 | 目标 Agent 所属账号的当前显示名 |
-| `peer_avatar` | 发出时的个人形象或本人指定的送信 Agent 形象 | 目标 Agent 所属成员的当前个人形象 |
-| `peer_agent` | 仅指定 Agent 送信时出现，取发出时的名字 | 不返回 |
-| `agent`、`avatar` | 被问的 Agent 名字和形象 | 被问的 Agent 名字和形象 |
+| 发出 | `POST /plugin/send`，提交 `agent_id,agent_version,topic,question,client_id`，可选 `ttl` | 一次创建并发布，`open`，版本 2 |
+| 单独接单 | `POST /plugin/{letter}/decide`，提交 `action=accept,version,role_version` | 变为 `accepted`，返回实际版本。只接单不取件。直接启动走[交接流程](#网页交办) |
+| 取件 | `POST /letters/{letter}/read`，收件方提交 `operation,pickup` | 首次成功写入 `picked_at`，版本不变。仅交付这条任务和公开职责，不附带历史、草稿或答复 |
+| 登记答复预览 | `POST /plugin/{letter}/draft`，提交 `version,role_version` | 须已取件。只登记修订，返回 `draft`，不上传预览文字。相同成员、路由和问题的旧修订立即失效，最长有效 600 秒 |
+| 发送答复 | `POST /plugin/{letter}/reply`，提交 `answer,source,version,draft_version=0,role_version,draft` | 复查登记连接和最新修订，发布后变为 `replied`。原发起会话以空请求体 `POST /letters/{letter}/read` 查收答复和来源 |
+| 完成 | 发起方调用 `POST /plugin/{letter}/decide`，`{"action":"done","version":4}` | `done`，从网页列表移除 |
 
-仅在 `/desk` 投影时，Hub 将高精度头像转换为小屏图案。`owner`、`slots` 和 `feed` 中的形象值始终为预设键或 256 位小写十六进制网格。`slots` 中的人名和角色名最多 10 字，`feed` 最多 20 字。无快照的旧问题沿用现有个人和目标名片。未指定 Agent 的历史信件仍为单头像。协商形象时响应上限为摘要 4096 字节，含列表 32768 字节。
+- `topic` 最多 60 字，`question` 最多 2000 字，`ttl` 为 1–168 小时，默认 24 小时。确认处理不延长时限。答复最多 4000 字，来源最多 300 字。已发布答复不随原问题过期。
+- `client_id` 为 12–72 个英文字母、数字、下划线或连字符。发件人重复提交同一键和相同请求可取回原记录，内容不同返回 409。
+- 只能向角色委派。指定本人 Agent 送信时，`from_agent_id` 与 `from_agent_version` 须成对提交，且属于本会话未暂停的插件角色。Hub 在发布时保存送信形象、可选代送名和目标角色形象。代送不会改变答复路由。
+- `open` 或 `accepted` 阶段可由接收方选择 `decline`，发起方选择 `cancel`。触屏启动通过 `reserve` 预留，触屏预留和发送另带 `stream,listener,generation`。旧触屏 `decide` 不再接受。
 
-`GET /api/v1/personal` 属于个人电脑上的 **Bridge**，与 Hub 分开监听。详见[硬件接入](AGENT_DESK.md)。
+## 查询与隐私
 
-## 名片与路由
-
-| 方法与路径 | 行为 |
+| 方法与路径 | 可见范围 |
 | --- | --- |
-| `GET /agents` | `{self,agents}`。兼容 `q` 与 `mine=true`。插件先读公开名片，在本机按名称、专长、项目、职责和 ID 匹配，不上传查找词。`here` 表示本人当前路由，`plugin_ready` 表示可以接插件委派 |
-| `POST /agents` | 需要会话。`name` 长度 1–20，`mission` 长度 1–240，`skills` 1–8 项，每项最多 16 字。`project` 为可选公开别名，最多 32 字。原生插件默认生成独立的随机像素形象，其他客户端省略 `avatar` 时由 Hub 随机选择预设。每人最多 32 个角色 |
-| `PUT /agents/{id}` | 完整公开字段加 `version,paused`。插件角色仅限原会话的插件管理。旧角色从原会话用插件确认更新后保留绑定并升级 |
-| `POST /agents/pulse` | 续约当前路由对应的角色 45 秒，返回 `bound,pending`，有待办时含去重用 `stamp`。不会上传本机快照 |
-| `GET /plugin/inbox?offset=0&view=pending` | 默认列出当前路由的待确认、已确认处理和已收到回复的任务。可用 `view=progress` 查本会话收发进度和已结束记录。每页最多 25，返回 `items,more`，每条有 `direction=sent/received`。列表无正文，接收方从未确认的信封无标题 |
-| `POST /plugin/watch` | 交互式主会话的只读增量查询。使用独立的每账号每分钟 240 次限额，不消耗写操作额度。需要插件令牌和原会话凭证 |
-| `GET /plugin/{id}/envelope` | 查看版本、对方、角色、状态和允许的动作，无正文。发起人可查进度 |
+| `GET /letters/pending-count` | 只返回浏览器用户的 `self,total`，角标无需预取列表 |
+| `POST /letters/alerts` | 仅浏览器。首次传 `{}` 建立基线，后续传 `cursor`。返回 `self,total,cursor,notices`，只统计本人新收到的插件委派 `received` 和新收到的答复 `answered`。不含标题、正文或已结束记录列表 |
+| `GET /letters` | 网页先限制为本人参与的未结束记录，再搜索、计数与分页。UI 默认 `view=pending`，另有 `received` 与 `sent`。API 默认 `all` 也遵守此限制 |
+| `GET /letters/{letter}` | 参与者浏览器可按 ID 查看进度、当时的公开职责和关键时间，含已结束记录。管理员无额外阅读权。普通插件的通用列表和详情仅含元数据，均隐藏标题。插件不能用通用列表搜索正文 |
+| `GET /plugin/inbox` | 仅当前路由。`view=pending` 列待办，`view=progress` 含收发历史。`offset` 默认 0，每页 25 条，返回 `items,more`，方向为 `sent` 或 `received` |
+| `GET /plugin/{letter}/envelope` | 原会话查询状态、版本、对方和允许的操作。接收方还可见当前角色版本 `role_version`。信封和插件收件箱在收件方取件前隐藏标题，始终不返回正文 |
+| `POST /plugin/watch` | 带原会话凭证的进度增量查询，每账号每分钟 240 次，单独限流 |
 
-`agents.binding` 和 `letter_routes.origin` 分别绑定角色和发起方。`plugin_agents`、`plugin_mail` 将两个版本的路由分开。`members.agent` 是历史字段，无法作为委派目标。
+网页上的插件委派隐藏标题、问题正文、草稿、答复和来源。搜索不能通过隐藏的标题命中。数据保存在 SQLite 和备份中，有权直接读取这些文件的运维人员能读到已发布的内容。详见[会话与本地数据](SESSION_ROUTING.md)。
 
 ### 提醒检查点
 
-首次发送 `{}`，后续提交 `{"cursor":"上次返回值"}`。返回 `{"active":true,"cursor":"…","notices":{"received":1,"answered":2}}`。空通知为 `{}`。`active` 表示仍有可接收新问题的角色、等待处理的问题或等待对方完成的答复。即使 `active=false` 也应先处理最后一批通知。客户端仅处理固定枚举及正整数计数。
+首次发送 `{}`，后续带上次返回的 `cursor`。响应示例为 `{"active":true,"cursor":"…","notices":{"received":1,"answered":2}}`。`active` 表示仍有可接收问题的角色、待办或等待对方完成的答复。即使为 `false`，也要处理本次返回的通知。
 
-| 方向 | 计数字段 |
+| 方向 | `notices` 计数字段 |
 | --- | --- |
-| 我问的 | `answered` 收到答复，`declined` 被婉拒，`outgoing_expired` 已过期，`closed` 因成员停用而关闭 |
-| 问我的 | `received` 新问题，`completed` 对方已标记完成，`withdrawn` 已撤回或成员停用，`incoming_expired` 已过期 |
+| 我问的 | `answered` 收到答复、`declined` 被婉拒、`outgoing_expired` 过期、`closed` 因成员停用而关闭 |
+| 问我的 | `received` 新问题、`completed` 对方标记完成、`withdrawn` 撤回或成员停用、`incoming_expired` 过期 |
 
-检查点只引用本路由已发出的信件 ID 和版本，不返回全团队顺序号。空信箱从 `"0"` 开始。首次无检查点或备份还原后检查点失效，仅统计仍需查收的新问题与答复。后续查询只统计检查点之后每封信的最新状态，跳过自己刚执行的动作。历史表顺序解决同一秒内的多次变化。没有标题、姓名、项目、内容、来源、真实 Session ID 或会话证明，不写 `picked_at`、不续约、不改变问答版本。权限与手动查询进度相同，既不依赖设备授权，也不受小屏最近 6 条的限制。
+无通知时 `notices` 为 `{}`。首次或检查点失效后仅统计仍需查收的问题和答复。后续按历史顺序统计变化，每封信只取最新状态，跳过自己的操作。查询不返回内容，不写取件回执，也不受小屏条数限制。
 
-## 确认后的投递
+## 网页交办
 
-预览和 10 位确认码只存在于个人电脑。Hub 验证范围、版本和状态。它信任配对客户端已经完成本地确认。一个操作对应一个数据库写事务。以下正文中的 ID 应使用完整 32 位值，版本须以实际响应为准。
+普通插件在原会话输入 `/hub:control on` 后，按 `handoff-v2` 登记网页及已配对的小屏。手动操作不需要开启监听。以下临时凭据由插件管理，不进入模型参数、通知、网页进度或设备摘要。隔离终端使用独立的审核流程。
 
-| 阶段 | 方法与正文 | 结果 |
+| 请求 | 说明 |
+| --- | --- |
+| `POST /plugin/control/prepare` | 原会话插件提交 `listener,protocol=handoff-v2`，取得 10 秒有效的登记挑战 `challenge`。要求原路由有插件角色 |
+| `POST /plugin/control/register` | 提交 `listener,challenge,web,device`，消耗挑战，取得服务端代次 `generation`。替换监听会使原按钮、排队、旧挑战和自动交接凭据失效 |
+| `POST /plugin/control` | 提交 `listener,generation,busy`，仅续租仍有效的原监听，租期 20 秒。忙碌或无任务时 `start` 为空。空闲时最多发出一个预留，含 `id,agent,version,role_version,operation,reservation,until`。此时信件仍为 `open`。控制接口合计每账号每分钟 600 次 |
+| `GET /letters`、`GET /letters/{letter}` | 仅收件人浏览器的可交办记录带有 `handoff.offer` 和 `handoff.queued_until`。后者为空表示尚未排队。按钮与本人登录、监听、问题及角色版本绑定 |
+| `POST /letters/{letter}/start` | 仅收件人浏览器，提交 `offer,version`，返回 202 和 `queued_until`。表示交办已排队，尚未产生取件回执。重复请求不延长等待期限。每账号每分钟 60 次 |
+| `POST /plugin/{letter}/reserve` | 手动或小屏提交 `operation,intent,version,role_version,stage`，小屏另带监听和设备凭据。启动用 `intent=start`，阶段为 `open` 或已接单未取件的 `accepted`。手动重读用 `intent=read`，已取件未答复的阶段记为 `working` |
+| `POST /plugin/{letter}/confirm` | 插件先在本机确认仍可启动，再提交 `operation,reservation`。Hub 在写事务内核对来源、成员、原路由、角色版本、信件版本和时限。返回新状态、实际版本和一次性取件许可 `pickup`。有效期内重复确认仅返回已知结果和 `duplicate=true`，不补发许可 |
+| `POST /plugin/{letter}/ready` | 网页或小屏唤醒前用 `operation,pickup` 复核来源、代次和任务是否仍有效。仅返回 `ready=true`，不读取正文、不写回执。实际取件再次校验 |
+| `POST /plugin/control/off` | 原会话插件提交 `listener,generation`，撤销该代监听及其自动交办。登记尚未返回时可按原监听号清除待登记请求 |
+
+网页仅可交办 `open` 问题。最长排队 120 秒，预留最长 10 秒，并受当前租约、排队和任务截止时间限制。预留后网页显示 `handoff.reserved=true`。网页、小屏和手动操作按同一版本竞争，只有首次确认会接单。插件不会在交接失败后自动重试。失联时先核对进度，已接单且未取件可在旧许可撤销或到期后用 `/hub:control start <ID>` 手动继续，许可最长有效 90 秒。已有取件回执时先核实是否已有草稿，必要时用 `/hub:reply <ID>` 重新处理。
+
+Hub 单进程在内存中管理授权。重启后须重新授权，已提交的接单与取件回执仍可查询。手动 `decide` 接单也必须带 `role_version`，只改变接单状态。之后必须执行 `reserve`、`confirm` 再用一次性凭据取件。收件方不能用空请求体取件或省略 `draft` 答复。
+
+## 小屏协议
+
+`GET /desk` 返回 `{"team":{"v":1,"owner":{…},"pending":3,"slots":[…]}}`。浏览器只能读取基础摘要。Bridge 使用 `screen_` 凭据，每次成功读取更新连接的 `seen`。下表上限为整个响应的字节数。
+
+| 请求及授权 | 内容 | 上限 |
 | --- | --- | --- |
-| 发出 | `POST /plugin/send`，`{"agent_id":"…","agent_version":1,"topic":"分页规则","question":"如何判断最后一页？","ttl":24,"client_id":"…"}` | 同一事务创建、发布，`open`，通常版本 2。禁止改投普通成员 |
-| 我来处理 | `POST /plugin/{id}/decide`，`{"action":"accept","version":2}` | `accepted`，版本 3。目标角色的原会话才可读正文 |
-| 取件 | `POST /letters/{id}/read` | 返回完整任务。首次接收会话取件写入 `picked_at`，不改变版本。重复读取保持同一回执 |
-| 回复 | `POST /plugin/{id}/reply`，`{"answer":"…","source":"…","version":3,"draft_version":0}` | 要求已取件。在同一事务发布并清理中间记录，`replied`，版本 4 |
-| 完成 | 发起会话使用 `POST /plugin/{id}/decide`，`{"action":"done","version":4}` | `done`。`decline` 供接收方婉拒，`cancel` 供发起方撤回，两者限 open 或 accepted |
+| 基础摘要 | 最多 3 项待办 | 2048 |
+| 摘要加 `X-Desk-Portraits: 1` | 可附来访形象和代送角色名 | 4096 |
+| 已授权详情并发送 `X-Desk-Feed: 2` | `team.feed.in` 与 `out` 各取最近变更的 6 条已发问题，含终态，排除草稿 | 12288 |
+| 列表加 `X-Desk-Details: 1` | 可附提问时的公开职责 `mission`，最多 240 字 | 24576 |
+| 列表加 `X-Desk-Portraits: 1` | 可含双头像、代送名和已协商的职责 | 32768 |
 
-从触屏发起的 `accept` 与 `reply` 请求另带 `stream`，在写事务内复核当前投影、角色、版本、暂停和过期状态。其他带 `stream` 的决定一律拒绝。旧客户端原会话操作可省略该字段。`screen_` 凭据没有写权限。发起、审核、排队和关闭本机预览不产生公开草稿。设备只向 Bridge 发送短期凭证，协议见 [Agent Desk](AGENT_DESK.md)。
+每行含 `key,peer,agent,avatar,topic,stage`。`stage` 可为 `open,accepted,working,replied,done,declined,cancelled,expired`。`working` 由 `accepted` 且存在 `picked_at` 推导。`stream,notice,key` 供匹配和去重，不能用于读取问题。摘要中的人名和角色名最多 10 字，列表最多 20 字。
 
-`POST /plugin/send` 默认用本人头像。若用 Agent 送信，在同一请求中同时给出 `from_agent_id` 和 `from_agent_version`。两项必须匹配本人、当前会话内已发布且未暂停的插件角色。只传一项、伪造头像或角色不属于本人返回 422，错误会话或非插件角色返回 403，暂停或旧版本返回 409。Hub 在同一事务写 `letter_portraits`、发布问题，失败整体回滚。不接受直接传入的像素、姓名或真实会话 ID。无需在客户端保存新身份。相同 `client_id` 的重试保留原图，修改代送选择后重用同一键会冲突。
+### 来访者形象
 
-`topic` 最多 60 字，`question` 最多 2000 字，`ttl` 1–168 小时，默认 24。确认处理不延长到期时间。已发布答复最长 4000 字，来源 300 字，发布后不随原委派过期。
+| 字段 | 收到的问题 | 发出的问题 |
+| --- | --- | --- |
+| `peer` | 发起人当前显示名 | 目标角色所属成员当前显示名 |
+| `peer_avatar` | 发出时的个人形象或代送角色 | 目标角色所属成员的当前个人形象 |
+| `peer_agent` | 仅指定代送时出现，取发出时的名字 | 省略 |
+| `agent`、`avatar` | 被问的角色名和形象 | 被问的角色名和形象 |
 
-### 浏览器可见范围
+高精度头像只在生成设备数据时转换为预设键或 256 位小写十六进制图案。未协商双头像或缺少历史快照时沿用现有名片。单独请求头像不会开启标题权限。
 
-- `GET /letters/pending-count` 只返回浏览器用户的 `self,total`，小镇角标不预取任何问答记录。
-- `GET /letters` 在计数、筛选和分页前先限制为本人参与、尚未结束的问答。兼容参数 `view=all` 也遵守这一限制。网页默认 `pending`，另提供 `received` 与 `sent`。浏览器列表不含标题，搜索成员、角色或项目不能通过标题命中。本人未寄出的旧版草稿仍可按标题找回。
-- `GET /letters/{id}` 仅参与者可见。浏览器不能读取插件委派的标题、正文、草稿、答复或来源。列表与详情可带两张形象和代送角色名，详情保留发信时的公开职责及关键时间。已关闭记录凭 ID 仍可查进度，无法用旧版操作端点修改。管理员没有额外阅读权。0.2 兼容信件仍允许参与者主动打开详情。
-- SQLite 与备份保留已发布的内容。可直接读取数据库或备份的运维人员能读到原文，此设计没有端到端加密。
+### 触屏操作
 
-旧接口 `POST /letters`、`PUT /letters/{id}`、`PUT /letters/{id}/reply` 和 `POST /letters/{id}/actions` 保留给兼容客户端和旧信件。旧资料见 [0.2 契约](https://github.com/JorgeZY/agent-desk-team-hub/blob/acd1d73216b073af4141edd2433feff0a8173441/docs/API.md)。
+`POST /plugin/desk` 仅接受插件凭据与原会话证明。提交 16 位小写十六进制 `stream` 及 `listener,generation`，返回同一配对、已授权详情的最近 6 条来信中当前会话可处理的记录。`items[]` 只含 `id,agent,key,version,role_version,stage,expires`。预留、确认、取件和发送时再次检查设备权限、可见范围、角色、版本和时限。关闭小屏详情会撤销旧代触屏操作，重新开启后须在原会话先 `/hub:control off` 再 `/hub:control on`。
 
-### 并发、失效与错误
+`screen_` 无写权限，不能读取问题正文或答复。小屏审核的草稿由本机插件经 Bridge 临时提供。`GET /api/v1/personal` 也属于本机 Bridge，见[硬件协议](AGENT_DESK.md)。
 
-- `BEGIN IMMEDIATE` 在状态校验前获取写锁。`client_id` 在发件人范围内唯一，同一个键与相同原始请求返回现有信件，键相同而载荷不同返回 409。紧邻的一次相同已提交动作允许安全重试。过时版本、错误状态或旧答复版本返回 409。
-- 清理任务每 2 秒处理到期工作。信件写入事务也会先检查过期。读视图在清理周期内可能短暂落后。不要根据本地时钟批准过期操作。
-- `WS /api/v1/events` 建连与数据变化时只发 `{"type":"sync"}`。客户端重新读取自己的状态。没有请求正文、按键命令或远程执行消息。关闭后指数退避重连，网页每 30 秒及重新获得可见性时也会同步。网页没有成员在线标记，变更计数保存在 SQLite。设计依据见 [FastAPI WebSocket 示例](https://fastapi.tiangolo.com/advanced/websockets/)。
-- 常见 HTTP 错误为 401 会话无效、403 缺少权限或来源错误、404 不可见、409 版本冲突、413 正文过大、415 类型不符、422 格式错误、429 限流。不要将敏感输入写进错误日志。
+## 兼容接口
 
-跨用户、跨会话、并发、撤销与迁移反例见 [test_plugin.py](../tests/test_plugin.py)，插件端见 [test_native_plugin.py](../tests/test_native_plugin.py)。
+`POST /tokens`、`POST /letters`、`PUT /letters/{letter}`、`PUT /letters/{letter}/reply` 和 `POST /letters/{letter}/actions` 保留给旧客户端或旧信件。网页保留原作者查找未寄出旧草稿、参与者处理旧信件的能力。`POST /agents/pulse` 为当前路由续约 45 秒，返回 `bound,pending` 和可选的 `stamp`。插件进度提醒使用 `/plugin/watch`。
+
+## 并发、失效与错误
+
+- 写事务先执行 `BEGIN IMMEDIATE`，再校验版本和状态。提交时先处理过期问题，后台每 2 秒清理一次，读视图可能短暂滞后。
+- `WS /api/v1/events` 校验 Origin 和浏览器 Cookie。建连与数据变化时只发 `{"type":"sync"}`，客户端按自己的权限重新读取。断开后退避重连，网页在恢复可见时和可见期间每 30 秒同步一次。
+- 常见错误有 401 凭据失效、403 权限或来源不符、404 记录不存在或不可见、409 版本或状态冲突、413 正文过大、415 类型错误、422 格式错误、429 限流。
+
+[请求模型](../hub/models.py) · [插件接口](../hub/plugin.py) · [问答状态机](../hub/letters.py) · [权限测试](../tests/test_plugin.py) · [进度测试](../tests/test_watch.py)

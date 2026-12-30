@@ -3,6 +3,7 @@
 import re
 
 from conftest import action, question
+from handoff_client import draft_proof, read_accepted
 from test_agents import CARD, register, session, task
 from test_plugin import pair
 
@@ -47,10 +48,14 @@ def test_two_way_feed_scopes_history_and_privacy(lab, people):
     key = letter["id"]
     a.post("letters", json=question(b, topic="draft secret")).raise_for_status()
     # Rename does not retroactively change the agent a question was directed to.
-    r.put(
-        "agents/" + role["agent_id"],
-        json={**CARD, "name": "新名字", "mission": "新职责", "version": 1, "paused": False},
-    ).raise_for_status()
+    renamed = (
+        r.put(
+            "agents/" + role["agent_id"],
+            json={**CARD, "name": "新名字", "mission": "新职责", "version": 1, "paused": False},
+        )
+        .raise_for_status()
+        .json()
+    )
     assert not read(third)["in"] and not read(third)["out"]
     x, y = read(own), read(other)
     assert x["notice"] == "" and y["notice"] == y["in"][0]["key"]
@@ -93,14 +98,21 @@ def test_two_way_feed_scopes_history_and_privacy(lab, people):
                 assert private not in str(frame)
 
     path = f"plugin/{key}/decide"
-    r.post(path, json={"action": "accept", "version": 2}).raise_for_status()
+    accept = {"action": "accept", "version": 2}
+    assert r.post(path, json=accept).status_code == 409
+    assert r.post(path, json={**accept, "role_version": role["version"]}).status_code == 409
+    stage("open")
+    r.post(path, json={**accept, "role_version": renamed["version"]}).raise_for_status()
     stage("accepted")
-    r.post(f"letters/{key}/read").raise_for_status()
+    assert r.post(f"letters/{key}/read").status_code == 409
+    stage("accepted")
+    assert read_accepted(r, key)["question"] == work["question"]
     stage("working")
     assert read(other)["notice"] == y["notice"] and not read(own)["notice"]
-    r.post(
-        f"plugin/{key}/reply", json={"answer": "private answer", "version": 3, "draft_version": 0}
-    ).raise_for_status()
+    answer = {"answer": "private answer", "version": 3, "draft_version": 0}
+    assert r.post(f"plugin/{key}/reply", json=answer).status_code == 409
+    stage("working")
+    r.post(f"plugin/{key}/reply", json={**answer, **draft_proof(r, key)}).raise_for_status()
     stage("replied")
     assert read(own)["notice"] == x["out"][0]["key"]
     s.post(path, json={"action": "done", "version": 4}).raise_for_status()
@@ -197,7 +209,7 @@ def test_personal_portrait_snapshot_and_upgrade_from_v4(lab, people):
     assert all("peer_agent" not in p and p["avatar"] == target["avatar"] for p in frame)
     assert "sender_avatar" not in a.get("letters/" + old["id"]).json()
     with lab.store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 

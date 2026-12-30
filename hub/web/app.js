@@ -1,7 +1,9 @@
 import { $, S, actions, api, avatar, brand, button, close, draw, e, fail, icon, main, toast } from './ui.js'
 import { access } from './access.js'
+import { refreshSecurity } from './security.js'
 import { agentPage, renderAgents } from './agents.js'
 import { mailPage, renderMail } from './mail.js'
+import { activity, receiveAlerts, resetAlerts } from './alerts.js'
 import { workshop, refreshPortrait } from './workshop.js'
 import { enterTown, refreshTown, leaveTown } from './town.js'
 
@@ -61,7 +63,7 @@ S.sync = async () => {
     account = S.me.id
   const [roster, box, me, agents] = await Promise.all([
     api('/members'),
-    api('/letters/pending-count'),
+    activity(),
     api('/me'),
     api('/agents'),
   ])
@@ -70,8 +72,22 @@ S.sync = async () => {
     return S.expired()
   S.members = roster.members
   S.agents = agents.agents
+  const changed = S.me.mode_epoch !== me.mode_epoch || S.me.mode_forced !== me.mode_forced
   S.me = me
+  const card = $('#modal [data-card-version]')?.dataset
+  if ($('#modal .mode-panel, #modal .mode-members')) {
+    await refreshSecurity()
+    if (sequence !== refresh || account !== S.me?.id) return
+  } else if (card && !S.agents.some((a) => a.agent_id === card.cardId && a.version === +card.cardVersion)) {
+    close()
+    toast('角色或接收模式已变更，请重新核对名片。')
+  } else if (changed && !$('#modal [data-action="saveMode"]:disabled') &&
+    $('#modal [data-action="security"], #modal [data-progress], #modal [data-form="approveReview"], #modal #deskCommand, #modal .guide')) {
+    close()
+    toast('协作模式已更新，请在「安全与隐私」查看当前设置。')
+  }
   S.pendingCount = box.total
+  receiveAlerts(box)
   if (!$('#header .nav')) return
   if (S.header !== headerKey()) chrome()
   if (S.tab === 'town') refreshTown()
@@ -113,6 +129,7 @@ S.expired = () => {
   refresh++
   socket?.close()
   clearTimeout(timer)
+  resetAlerts()
   leaveTown()
   document.body.classList.remove('playing-town')
   Object.assign(S, {

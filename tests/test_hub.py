@@ -122,7 +122,8 @@ def test_invites_and_disabling(lab, people):
 
 def test_profiles_avatars_and_revocation(lab, people, robot_pixels):
     _, a, b = people
-    profile = {k: v for k, v in a.me.items() if k not in ("handle", "id", "admin", "active")}
+    profile = {k: a.me[k] for k in ("name", "avatar", "version")}
+    assert a.put("me", json={**profile, "isolated": True}).status_code == 422
     for image in ["0" * 256, "z" * 256, "1" * 257, "<svg onload='bad'>"]:
         assert a.put("me", json={**profile, "avatar": image}).status_code == 422
     # The export is row-oriented. Web and plugin clients send one indexed string.

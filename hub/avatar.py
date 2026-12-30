@@ -6,7 +6,7 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
-LIB = Path(__file__).resolve().parents[1] / "plugins" / "desk" / "lib"
+LIB = Path(__file__).resolve().parents[1] / "plugins" / "hub" / "lib"
 LOOKS = json.loads((LIB / "looks.json").read_text(encoding="utf-8"))
 FIELDS = LOOKS["fields"]
 SYMBOLS = LOOKS["symbols"]

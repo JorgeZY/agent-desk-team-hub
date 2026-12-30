@@ -1,4 +1,4 @@
-"""Opt-in: production plugin -> Hub -> sibling Bridge -> /desk:device, on loopback."""
+"""Opt-in: production plugin -> Hub -> sibling Bridge -> /hub:device, on loopback."""
 
 import json
 import os

@@ -17,6 +17,7 @@ from .db import digest, now, uid
 COOKIE = "desk_session"
 BROWSER_LIFE = 7 * 86400
 AGENT_LIFE = 90 * 86400
+PLUGIN_PROTOCOL = "2"
 passwords = PasswordHasher(memory_cost=32768, time_cost=3, parallelism=1)
 _dummy = passwords.hash(secrets.token_hex(16))
 _slots = threading.BoundedSemaphore(2)
@@ -66,6 +67,21 @@ class Principal:
     credential: str
     route: str | None = None
     scope: str = ""
+    protected: frozenset[str] | None = frozenset()
+    draining: frozenset[str] = frozenset()
+    mixed: bool = False
+    epoch: int = 0
+
+    def isolated(self, member=None) -> bool:
+        return self.protected is None or (member or self.id) in self.protected
+
+    def delivery_allowed(self, member: str, isolated: bool) -> bool:
+        return (
+            member not in self.draining
+            and self.id not in self.draining
+            and isolated == self.isolated(member)
+            and (self.mixed or isolated == self.isolated())
+        )
 
     def bound(self) -> str:
         if self.kind != "agent" or not self.route:
@@ -103,19 +119,74 @@ def authenticate(db, secret: str | None, kind: str, *, screen=False) -> Principa
     raise HTTPException(401, "请重新登录或检查个人令牌")
 
 
+def protected_members(db, state):
+    """Read in the same transaction as the operation, including write locks."""
+    required = state.protected
+    if required is None or db.execute("SELECT forced FROM team_mode").fetchone()[0]:
+        return None
+    return required.union(
+        r[0] for r in db.execute("SELECT member FROM member_modes WHERE isolated OR forced")
+    )
+
+
+def permitted(method, path):
+    if method == "GET":
+        return path in ("/api/v1/me", "/api/v1/plugin/mode")
+    if method == "DELETE":
+        return path == "/api/v1/plugin/connection"
+    return method == "POST" and path in {
+        "/api/v1/pair/start",
+        "/api/v1/isolation/request",
+        "/api/v1/isolation/authorize",
+        "/api/v1/isolation/action",
+    }
+
+
+def require_protocol(request: Request):
+    # An interoperability guard, never authentication. Older hooks cannot
+    # enforce the same turn/preview checks and must not silently keep running.
+    if request.headers.get("x-desk-protocol") != PLUGIN_PROTOCOL:
+        raise HTTPException(426, "请将 Hub 和插件一同升级到 0.14.0 或更新版本")
+
+
 def identify(request: Request, db) -> Principal:
+    state = request.app.state
     auth = request.headers.get("authorization")
     if auth is not None:
         if not auth.startswith("Bearer "):
             raise HTTPException(401, "令牌格式错误")
         user = authenticate(db, auth[7:], "agent")
         proof = request.headers.get("x-desk-session")
-        if proof is None:
-            return user
-        if not re.fullmatch("[0-9a-f]{64}", proof):
-            raise HTTPException(403, "无效的会话标识")
-        return replace(user, route=digest(proof))
-    return authenticate(db, request.cookies.get(COOKIE), "browser")
+        if proof is not None:
+            if not re.fullmatch("[0-9a-f]{64}", proof):
+                raise HTTPException(403, "无效的会话标识")
+            user = replace(user, route=digest(proof))
+    else:
+        user = authenticate(db, request.cookies.get(COOKIE), "browser")
+    row = db.execute("SELECT epoch FROM member_modes WHERE member=?", (user.id,)).fetchone()
+    user = replace(
+        user,
+        protected=protected_members(db, state),
+        draining=state.draining,
+        mixed=state.allow_mixed,
+        epoch=row[0] if row else 0,
+    )
+    if user.kind == "agent":
+        path = request.scope["path"]
+        if user.scope == "plugin" and path != "/api/v1/plugin/connection":
+            require_protocol(request)
+        if user.isolated() and not permitted(request.method, path):
+            raise HTTPException(403, "请在独立审核终端处理")
+        if user.scope == "plugin" and path not in (
+            "/api/v1/me",
+            "/api/v1/plugin/mode",
+            "/api/v1/plugin/connection",
+        ):
+            # Never admit a stale preview after ordinary → isolated → ordinary.
+            version = request.headers.get("x-desk-mode")
+            if version != str(user.epoch):
+                raise HTTPException(409, "协作模式已变化，请重新核对当前模式")
+    return user
 
 
 def issue(db, member, kind, label, *, scope=None, parent=None):

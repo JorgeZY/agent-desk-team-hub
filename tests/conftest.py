@@ -6,7 +6,7 @@ import secrets
 import socket
 import threading
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import httpx
@@ -34,12 +34,20 @@ class Lab:
         self.url, self.store, self.stack = url, store, stack
 
     def client(self, token=None):
-        headers = {"X-Desk": "1"}
+        headers = {"X-Desk": "1", "X-Desk-Protocol": "2", "X-Desk-Mode": "0"}
         if token:
             headers["Authorization"] = "Bearer " + token
         return self.stack.enter_context(
             httpx.Client(
-                base_url=self.url + "/api/v1/", headers=headers, trust_env=False, timeout=8
+                base_url=self.url + "/api/v1/",
+                headers=headers,
+                trust_env=False,
+                timeout=8,
+                # Discard idle sockets before Uvicorn closes them at 5 s.
+                # The busy-review test deliberately waits a full 5 s between GETs.
+                limits=httpx.Limits(
+                    max_connections=100, max_keepalive_connections=20, keepalive_expiry=2
+                ),
             )
         )
 
@@ -60,9 +68,8 @@ class Lab:
         return response.json()["token"]
 
 
-@pytest.fixture
-def lab(tmp_path):
-    app = create_app(tmp_path, origin="")
+@contextmanager
+def running_hub(app):
     with socket.socket() as sock, ExitStack() as stack:
         sock.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -82,6 +89,12 @@ def lab(tmp_path):
             server.should_exit = True
             thread.join(timeout=6)
             assert not thread.is_alive()
+
+
+@pytest.fixture
+def lab(tmp_path):
+    with running_hub(create_app(tmp_path, origin="")) as service:
+        yield service
 
 
 @pytest.fixture

@@ -148,4 +148,44 @@ CREATE TABLE IF NOT EXISTS letter_portraits (
   from_agent TEXT,
   target_avatar TEXT NOT NULL
 );
-PRAGMA user_version=5;
+-- v6. Remember which side requires independent review across service restarts,
+-- policy changes and backup restore. No credentials, excerpts or job data.
+CREATE TABLE IF NOT EXISTS isolated_agents (
+  agent TEXT PRIMARY KEY REFERENCES plugin_agents(agent) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS isolated_participants (
+  letter TEXT NOT NULL REFERENCES plugin_mail(letter) ON DELETE CASCADE,
+  member TEXT NOT NULL REFERENCES members(id),
+  PRIMARY KEY (letter,member)
+);
+-- v7. Preferences survive restarts. Administrative requirements never
+-- overwrite a personal choice. Epochs close permits across a round trip.
+CREATE TABLE IF NOT EXISTS member_modes (
+  member TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+  isolated INTEGER NOT NULL DEFAULT 0 CHECK(isolated IN (0,1)),
+  forced INTEGER NOT NULL DEFAULT 0 CHECK(forced IN (0,1)),
+  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+  epoch INTEGER NOT NULL DEFAULT 0 CHECK(epoch >= 0)
+);
+CREATE TABLE IF NOT EXISTS team_mode (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  forced INTEGER NOT NULL DEFAULT 0 CHECK(forced IN (0,1)),
+  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0)
+);
+INSERT OR IGNORE INTO team_mode(singleton) VALUES(1);
+-- v8. The previous deployment policy, plus the exact scope a human approved.
+-- Both are local to this database. Claims remain hashes, never bearer secrets.
+CREATE TABLE IF NOT EXISTS deployment (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  protected TEXT NOT NULL,
+  draining TEXT NOT NULL,
+  mixed INTEGER NOT NULL CHECK(mixed IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS pairing_policy (
+  claim TEXT PRIMARY KEY REFERENCES pairing(claim) ON DELETE CASCADE,
+  member TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  epoch INTEGER NOT NULL CHECK(epoch >= 0),
+  isolated INTEGER NOT NULL CHECK(isolated IN (0,1)),
+  scope INTEGER NOT NULL CHECK(scope IN (0,1,2))
+);
+PRAGMA user_version=8;

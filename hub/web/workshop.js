@@ -151,7 +151,7 @@ export function workshop() {
     const idea = $('#idea').value.trim() || $('#idea').placeholder
     const mode = $('#kind').value
     const kind = mode === 'design' ? '64×64 动态造型' : mode + '×' + mode + ' 自由像素'
-    $('#avatar-command').textContent = '/desk:avatar ' + kind + '，' + idea
+    $('#avatar-command').textContent = '/hub:avatar ' + kind + '，' + idea
     $('#spec').value = prompt(idea, mode)
     $$('.suggestions button').forEach((b) =>
       b.setAttribute('aria-pressed', ideas[b.dataset.idea][1] === idea),

@@ -14,7 +14,7 @@ from test_agents import CARD
 from client import routing
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOK = ROOT / "plugins" / "desk" / "bin" / "entry.mjs"
+HOOK = ROOT / "plugins" / "hub" / "bin" / "entry.mjs"
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="Node.js 20+ required for native plugin tests")
 
@@ -25,9 +25,12 @@ class Desk:
         self.root = tmp / (name + " project")
         self.root.mkdir()
         self.sid = str(uuid.uuid4())
+        self.submitted = None
 
     def hook(self, values, **override):
         event = {"cwd": str(self.root), "session_id": self.sid, **values, **override}
+        if event["hook_event_name"] == "UserPromptSubmit":
+            self.submitted = event.get("prompt_id")
         result = subprocess.run(
             [NODE, str(HOOK)],
             env={
@@ -47,35 +50,94 @@ class Desk:
         raw = result.stdout.decode("utf8")
         assert not re.search(r"(?:plug|screen)_[\w-]{43}", raw)
         assert all(k not in raw for k in ("/routing/", self.sid, str(self.root)))
-        data = json.loads(raw)["hookSpecificOutput"]
+        reply = json.loads(raw)
+        self.system_message = reply.get("systemMessage", "")
+        if reply.get("decision") == "block":
+            return {"blocked": True, "error": reply["reason"]}
+        data = reply["hookSpecificOutput"]
         assert data["hookEventName"] == event["hook_event_name"]
         text = data["additionalContext"]
-        if text.startswith("DESK_RESULT "):
-            return json.loads(text.split(" ", 1)[1])
+        if text.startswith("HUB_RESULT "):
+            model = json.loads(text.split(" ", 1)[1])
+            self.model_result = model
+            return from_terminal(model, self.system_message)
         return text
 
     def command(self, name, args="", **override):
+        prompt = override.setdefault("prompt_id", str(uuid.uuid4()))
+        if self.submitted and prompt != self.submitted:
+            self.hook(
+                {
+                    "hook_event_name": "UserPromptSubmit",
+                    "prompt_id": prompt,
+                    "prompt": f"/hub:{name} {args}",
+                }
+            )
         return self.hook(
             {
                 "hook_event_name": "UserPromptExpansion",
                 "expansion_type": "slash_command",
-                "command_name": "desk:" + name,
+                "command_name": "hub:" + name,
                 "command_source": "plugin",
                 "command_args": args,
             },
             **override,
         )
 
-    def run(self, op, **fields):
+    def notify(self, feedback):
+        """Simulate Claude delivering the actual asynchronous hook feedback."""
+        prompt = str(uuid.uuid4())
+        self.hook(
+            {
+                "hook_event_name": "UserPromptSubmit",
+                "prompt_id": prompt,
+                "prompt": "<task-notification>Stop hook feedback</task-notification>\n" + feedback,
+            }
+        )
+        return prompt
+
+    def model(self, prompt, op, /, **fields):
+        """Only what the model can request, without simulating a user command."""
         return self.hook(
             {
                 "hook_event_name": "PostToolUse",
+                "prompt_id": prompt,
                 "tool_name": "Skill",
-                "tool_input": {"skill": "desk:run", "args": json.dumps({"op": op, **fields})},
-                "tool_use_id": "toolu_demo",
-                "tool_response": {"success": True, "commandName": "desk:run"},
+                "tool_input": {"skill": "hub:run", "args": json.dumps({"op": op, **fields})},
+                "tool_use_id": "toolu_" + uuid.uuid4().hex,
+                "tool_response": {"success": True, "commandName": "hub:run"},
             }
         )
+
+    def run(self, op, **fields):
+        """Simulate a person selecting an action. Use hook/after for untrusted calls."""
+        prompt = str(uuid.uuid4())
+        key = fields.get("letter_id", "")
+        agent = fields.get("agent_id", "")
+        direct = {
+            "mine": ("agent", ""),
+            "inbox": ("inbox", ""),
+            "read": ("inbox", key),
+            "status": ("inbox", f"进度 {key}"),
+        }
+        if op in direct:
+            return self.command(*direct[op], prompt_id=prompt)
+        commands = {
+            "create": ("agent", "创建"),
+            "update": ("agent", f"修改 {agent}"),
+            "avatar": ("avatar", "生成头像"),
+            "delegate": ("delegate", agent),
+            "reply": ("reply", key),
+            "accept": ("inbox", f"接单 {key}"),
+            "decline": ("inbox", f"婉拒 {key}"),
+            "done": ("inbox", f"完成 {key}"),
+            "cancel": ("inbox", f"撤回 {key}"),
+        }
+        if op in commands:
+            grant = self.command(*commands[op], prompt_id=prompt)
+            if not grant.get("ready"):
+                return grant
+        return self.model(prompt, op, **fields)
 
     def pair(self, lab, human, display=False):
         start = self.command("connect", lab.url)
@@ -94,11 +156,176 @@ class Desk:
         return self.command("confirm", preview["confirm"].split()[1])
 
 
+def from_terminal(model, message):
+    """Simulate the human reading the local UI. Never give its codes to the test model."""
+    result = dict(model)
+    assert not {"pairing_code", "confirm", "discard"} & model.keys()
+    if model.get("pairing"):
+        match = re.search(r"本人在 (\S+) 输入配对码 ([A-Z2-9]{8})", message)
+        assert match and match[2] not in str(model)
+        result.update(site=match[1], pairing_code=match[2])
+    if model.get("local_preview"):
+        match = re.search(r"(/hub:confirm ([a-f0-9]{10})) 或 (/hub:discard \2)", message)
+        assert match and match[2] not in str(model)
+        result.update(confirm=match[1], discard=match[3])
+        if model["description"]["op"] != "avatar":
+            assert set(model["description"]) <= {"op", "letter_id"}
+            result["description"] = json.JSONDecoder().raw_decode(message.split("\n", 1)[1])[0]
+    return result
+
+
+def test_connect_guide_uses_browser_origin(tmp_path):
+    # Render the real settings dialog without a browser, canvas or live connection.
+    (tmp_path / "package.json").write_text('{"type":"module"}')
+    for name in ("access.js", "ui.js"):
+        shutil.copyfile(ROOT / "hub" / "web" / name, tmp_path / name)
+    (tmp_path / "art.js").write_text("export const face=null,room=null,town=null")
+    (tmp_path / "sprites.js").write_text("export const portraits=[]")
+    script = r"""
+import assert from 'node:assert/strict'
+const modal = { open: true, addEventListener() {}, querySelector: () => null }
+globalThis.document = {
+  querySelector: selector => selector === '#modal' ? modal : selector === '#modal [name=screen]' ? {} : null,
+  querySelectorAll: () => [], addEventListener() {},
+}
+globalThis.matchMedia = () => ({ matches: true })
+globalThis.setInterval = () => {}
+let tokens = []
+globalThis.fetch = async (url) => ({
+  ok: true, json: async () => url.endsWith('/transition') ? { isolated: false } : tokens,
+})
+const { actions, forms, S } = await import('./ui.js')
+S.me = { id: 'bob', isolated: false }
+await import('./access.js')
+const { origin: pluginOrigin } = await import(process.argv[1])
+for (const [origin, canDownload] of [
+  ['http://192.168.50.12:49152', false], ['http://[fd00::7]:8080', false],
+  ['http://team.example.test', false], ['https://team.example.test:8443', true],
+  ['https://team.example.test', true], ['http://localhost:49000', true],
+  ['http://127.0.0.1:9090', true], ['http://[::1]:49000', true],
+]) {
+  globalThis.location = new URL(origin + '/team?x=test#join=private')
+  await actions.connect()
+  assert.ok(modal.innerHTML.includes('Agent Team Hub'))
+  assert.ok(modal.innerHTML.includes('/plugin install hub@agent-team-hub'))
+  assert.ok(!modal.innerHTML.includes('迁移指南'))
+  assert.ok(modal.innerHTML.includes('/hub:control on'))
+  assert.ok(modal.innerHTML.includes('<code id="connectCmd">/hub:connect ' + origin + '</code>'), origin)
+  assert.equal(pluginOrigin(origin), origin)
+  assert.equal(modal.innerHTML.includes('HTTP 明文'), origin.startsWith('http://'), origin)
+  assert.equal(modal.innerHTML.includes('href="/api/v1/plugin/marketplace.zip"'), canDownload, origin)
+}
+tokens = [{ scope: 'plugin', label: 'Local', id: '123456', expires: 1900000000 }]
+await actions.connect()
+assert.ok(modal.innerHTML.includes('docs/CLAUDE_CODE.md#更新插件'))
+assert.ok(modal.innerHTML.includes('保留原配对'))
+assert.ok(modal.innerHTML.includes('/plugin install hub@agent-team-hub'))
+for (const bad of [
+  'ftp://hub.test', 'http:hub.test', 'http://name:pass@hub.test', 'http://hub.test:0',
+  'https://hub.test/other', 'http://hub.test/a/..', 'http://hub.test?x=1', 'https://hub.test#join=secret',
+  'http://hub.test\\path', 'http://hub.test\nx',
+]) {
+  assert.throws(() => pluginOrigin(bad), { name: 'Error' })
+}
+await forms.pair({ code: 'ABCD-EFGH' })
+assert.ok(modal.innerHTML.includes('<code id="claim">/hub:connect</code>'))
+S.me = { id: 'bob', isolated: true }
+const recent = []
+const connection = 'a'.repeat(32)
+globalThis.fetch = async (url, init) => {
+  recent.push([url, init.body && JSON.parse(init.body)])
+  const data = {
+    '/api/v1/tokens': [],
+    '/api/v1/isolation/transition': { isolated: true, roles: [], screens: 0, open: 1 },
+    '/api/v1/isolation/inspect': {
+      connection, purpose: 'review', label: 'Local', created: 1800000000, until: 1800000300,
+    },
+  }
+  return { ok: true, json: async () => data[url] ?? {} }
+}
+await actions.connect()
+assert.ok(modal.innerHTML.includes('node ./bin/review.mjs'))
+assert.ok(modal.innerHTML.includes('data-form="inspectReview"'))
+assert.ok(modal.innerHTML.includes('无需重装或重新配对'))
+assert.ok(modal.innerHTML.includes('/plugin install hub@agent-team-hub'))
+assert.doesNotMatch(modal.innerHTML, /hub:connect|hub:control on|name="screen"|下载隔离版插件/)
+await forms.pair({ code: 'ABCD-EFGH' })
+assert.ok(!modal.innerHTML.includes('/hub:connect'))
+assert.deepEqual(recent.at(-1), ['/api/v1/pair/approve', {
+  code: 'ABCDEFGH', with_desk: false, with_topics: false,
+}])
+await forms.inspectReview({ code: 'QRST-UVWX' })
+assert.ok(modal.innerHTML.includes('data-form="approveReview"'))
+assert.ok(modal.innerHTML.includes('#aaaaaaaa'))
+assert.deepEqual(recent.at(-1), ['/api/v1/isolation/inspect', { code: 'QRSTUVWX' }])
+await forms.approveReview({ connection, code: 'QRSTUVWX' })
+assert.deepEqual(recent.at(-1), ['/api/v1/isolation/approve', {
+  connection, code: 'QRSTUVWX', purpose: 'review',
+}])
+assert.ok(modal.innerHTML.includes('审核已授权'))
+actions.guide()
+assert.doesNotMatch(modal.innerHTML, /hub:connect|hub:control on/)
+"""
+    subprocess.run(
+        [NODE, "--input-type=module", "-e", script, (ROOT / "plugins/hub/lib/link.mjs").as_uri()],
+        cwd=tmp_path,
+        check=True,
+        timeout=10,
+    )
+
+
+def test_hub_commands_require_the_exact_plugin_and_skill_namespace(tmp_path):
+    plugin = Desk(tmp_path, "namespace")
+    assert "/hub:connect" in plugin.command("agent")["error"]
+    for prefix in ("desk:", "hubs:", "other:hub:"):
+        assert plugin.command("connect", command_name=prefix + "connect") is None
+    assert plugin.command("connect", command_source="user") is None
+    for source, target in (("desk:run", "hub:run"), ("hub:run", "desk:run")):
+        assert (
+            plugin.hook(
+                {
+                    "hook_event_name": "PostToolUse",
+                    "tool_name": "Skill",
+                    "tool_input": {"skill": source, "args": '{"op":"mine"}'},
+                    "tool_response": {"success": True, "commandName": target},
+                    "tool_use_id": "mismatched",
+                }
+            )
+            is None
+        )
+    assert not (plugin.home / "plugin/connection.json").exists()
+
+
+def test_http_pairing_warns_before_authorization_and_on_resume(tmp_path, lab, people):
+    desk = Desk(tmp_path, "http")
+    start = desk.command("connect", lab.url + "/")
+    warning = start["warning"]
+    assert "HTTP 明文" in warning and "令牌" in warning and "HTTPS" in warning
+    assert desk.system_message.startswith(warning)
+    assert start["pairing_code"] in desk.system_message and "claim" not in start
+    pending = desk.command("connect")
+    assert pending["pending"] and pending["warning"] == warning
+    assert not (desk.home / "plugin/connection.json").exists()
+    people[1].post("pair/approve", json={"code": start["pairing_code"]}).raise_for_status()
+    for _ in range(2):  # claim, then check the saved connection
+        done = desk.command("connect")
+        assert done["paired"] and done["site"] == lab.url
+        assert done["warning"] == warning == desk.system_message
+    assert "warning" not in desk.command("agent")
+    assert desk.command("disconnect")["revoked"]
+
+
 def test_plugin_local_first(tmp_path, lab, people, monkeypatch):
     admin, a, b = people
     sales = Desk(tmp_path, "sales")
     product = Desk(tmp_path, "product")
-    assert "error" in sales.command("connect", "http://10.0.0.1")
+    first = sales.command("connect")
+    assert (
+        first["paired"] is False
+        and "连接插件" in first["next"]
+        and "127.0.0.1" not in first["next"]
+    )
+    assert "error" in sales.command("connect", "ftp://hub.test")
     assert "error" in sales.command("connect", lab.url + "/login")
     sales.pair(lab, a)
     cfg = product.pair(lab, b, True)
@@ -159,7 +386,10 @@ def test_plugin_local_first(tmp_path, lab, people, monkeypatch):
     assert "error" in product.command("inbox", key)
     accept = product.run("accept", letter_id=key, version=sent["version"])
     assert product.confirm(accept)["state"] == "accepted"
+    # Exercise the separately opted-in compatibility path on this disposable role.
+    monkeypatch.setenv("TEAM_HUB_ALLOW_MODEL_CONTEXT", "1")
     task = product.run("read", letter_id=key)
+    assert task["model_context"]
     assert task["local_instructions"] == notes and task["letter"]["question"] == params["question"]
     assert sales.run("status", letter_id=key)["picked_at"]
     answer = product.run(
@@ -226,16 +456,18 @@ def test_expired_preview_and_untrusted_event(tmp_path, lab, people):
     file = next((desk.home / "plugin").glob("*/drafts/*/*.json"))
     file.write_text(json.dumps({**json.loads(file.read_bytes()), "expires": 0}))
     assert "error" in desk.confirm(p)
-    assert desk.hook({"hook_event_name": "UserPromptSubmit", "prompt": p["confirm"]}) is None
+    event = {"hook_event_name": "UserPromptSubmit", "prompt": p["confirm"]}
+    assert desk.hook(event)["blocked"]
+    assert desk.hook(event, prompt_id=str(uuid.uuid4())) is None
     assert not a.get("agents").json()["agents"]
     assert (
         desk.hook(
             {
                 "hook_event_name": "PostToolUse",
                 "tool_name": "Skill",
-                "tool_input": {"skill": "desk:confirm", "args": p["confirm"]},
+                "tool_input": {"skill": "hub:confirm", "args": p["confirm"]},
                 "tool_use_id": "fake",
-                "tool_response": {"success": True, "commandName": "desk:confirm"},
+                "tool_response": {"success": True, "commandName": "hub:confirm"},
             }
         )
         is None

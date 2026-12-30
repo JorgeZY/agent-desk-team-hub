@@ -11,7 +11,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .db import SUPPORTED_VERSIONS, Store
+from .db import DB_VERSION, SUPPORTED_VERSIONS, Store
 from .security import hash_password
 
 
@@ -69,6 +69,12 @@ def restore(store, stream):
                 required.add("screen_topics")
             if version >= 5:
                 required.add("letter_portraits")
+            if version >= 6:
+                required.update(("isolated_agents", "isolated_participants"))
+            if version >= 7:
+                required.update(("member_modes", "team_mode"))
+            if version >= 8:
+                required.update(("deployment", "pairing_policy"))
             if not required <= tables:
                 raise SystemExit("Expected a Team Hub backup")
             # A backup must never resurrect a subsequently revoked login, token or invitation.
@@ -115,6 +121,14 @@ def main():
     os.umask(0o077)
     store = Store()
     if args.command == "bootstrap":
+        # Only the service factory knows which participants were protected
+        # in a pre-v6 trial. A console lookup must not choose a policy for it.
+        if store.path.exists():
+            with store.connect() as db:
+                if db.execute("PRAGMA user_version").fetchone()[0] not in (0, DB_VERSION):
+                    raise SystemExit(
+                        "请先使用原服务入口和原成员范围启动 Hub 完成升级，再查询建镇码"
+                    )
         store.initialize()
         if store.bootstrap.is_file():
             print(store.bootstrap.read_text(encoding="utf8"))

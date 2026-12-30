@@ -10,7 +10,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
 from .db import EVERYONE
-from .security import COOKIE, authenticate
+from .security import COOKIE, authenticate, permitted, protected_members
 
 
 def clean_origin(value):
@@ -67,6 +67,30 @@ class Guard:
             await JSONResponse({"detail": text}, status)(scope, receive, secure)
 
         headers = Headers(scope=scope)
+        if len(headers.getlist("authorization")) > 1 or len(headers.getlist("x-desk-mode")) > 1:
+            return await error(403, "请求身份不明确")
+        # Refuse legacy plugin surfaces before FastAPI parses their bodies.
+        # identify() also enforces the policy inside the operation transaction.
+        auth = headers.get("authorization", "")
+        if auth.startswith(("Bearer plug_", "Bearer desk_")) and not permitted(
+            scope["method"], scope["path"]
+        ):
+            state = scope["app"].state
+
+            def restricted():
+                with state.store.connect() as db:
+                    selected = protected_members(db, state)
+                    if selected is None:
+                        return True
+                    if not selected:
+                        return False
+                    try:
+                        return authenticate(db, auth[7:], "agent").id in selected
+                    except HTTPException:
+                        return False
+
+            if await run_in_threadpool(restricted):
+                return await error(403, "请在独立审核终端处理")
         if not same_origin(headers, self.origin):
             return await error(403, "来源不匹配，请使用团队地址")
         if scope["method"] in ("GET", "HEAD"):

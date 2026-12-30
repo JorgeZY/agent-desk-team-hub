@@ -11,6 +11,7 @@ from zipfile import ZipFile
 import pytest
 from test_agents import CARD, register
 from test_claude_cli import CLI, fake_model  # noqa: F401
+from test_native_plugin import from_terminal
 from test_town import PORTRAITS, display
 
 pytestmark = pytest.mark.skipif(
@@ -80,10 +81,10 @@ def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  
         return result.stdout.decode("utf8", errors="replace")
 
     cli("plugin", "validate", str(market))
-    cli("plugin", "validate", str(market / "plugins/desk"))
+    cli("plugin", "validate", str(market / "plugins/hub"))
     cli("plugin", "marketplace", "add", str(market))
-    cli("plugin", "install", "desk@agent-desk", "--scope", "user")
-    assert "desk@agent-desk" in cli("plugin", "list")
+    cli("plugin", "install", "hub@agent-team-hub", "--scope", "user")
+    assert "hub@agent-team-hub" in cli("plugin", "list")
     fake_model.plugin = True
 
     def invoke(prompt, sid, resume=False, action=None):
@@ -91,10 +92,14 @@ def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  
         fake_model.result = None
         fake_model.desk_result = None
         fake_model.tool = "Skill" if action else ""
-        fake_model.params = {"skill": "desk:run", "args": json.dumps(action)} if action else {}
-        cli(
+        fake_model.params = {"skill": "hub:run", "args": json.dumps(action)} if action else {}
+        events = cli(
             "-p",
             prompt,
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-hook-events",
             "--resume" if resume else "--session-id",
             sid,
             "--setting-sources",
@@ -110,37 +115,51 @@ def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  
         assert out and not any(
             word in str(out) for word in [sid, project.name, "plug_", "screen_"]
         ), str(out)[:170]
-        return out
+        if not out.get("local_preview") and not out.get("pairing"):
+            return out
+        # A headless integration test may inspect the human UI via hook events.
+        # The loopback model sees only the redacted additionalContext.
+        for line in events.splitlines():
+            event = json.loads(line)
+            if event.get("subtype") != "hook_response":
+                continue
+            raw = event.get("stdout", "").strip()
+            if raw.startswith("{") and "systemMessage" in raw:
+                message = json.loads(raw).get("systemMessage", "")
+                if "配对码" in message or "仅本机预览" in message:
+                    return from_terminal(out, message)
+        raise AssertionError("Missing human-only hook output")
 
     sid = str(uuid.uuid4())
-    p = invoke("/desk:connect " + lab.url, sid)
+    p = invoke("/hub:connect " + lab.url, sid)
+    assert "HTTP 明文" in p["warning"] and "HTTPS" in p["warning"]
     assert user.post(
         "pair/approve", json={"code": p["pairing_code"], "with_desk": True, "with_topics": True}
     ).is_success
-    assert invoke("/desk:connect", sid, True)["paired"]
-    assert not invoke("/desk:watch off", sid, True)["enabled"]
-    assert not invoke("/desk:watch status", sid, True)["enabled"]
-    assert invoke("/desk:watch on", sid, True)["enabled"]
-    assert not invoke("/desk:inbox 进度", sid, True)["items"]
-    assert invoke("/desk:control on", sid, True)["enabled"]
-    assert not invoke("/desk:control status", str(uuid.uuid4()))["enabled"]
-    assert not invoke("/desk:control off", sid, True)["enabled"]
-    draft = invoke("Create a test role", sid, True, {"op": "create", **CARD})
+    paired = invoke("/hub:connect", sid, True)
+    assert paired["paired"] and paired["warning"] == p["warning"]
+    assert not invoke("/hub:watch off", sid, True)["enabled"]
+    assert not invoke("/hub:watch status", sid, True)["enabled"]
+    assert invoke("/hub:watch on", sid, True)["enabled"]
+    assert not invoke("/hub:inbox 进度", sid, True)["items"]
+    enabled = invoke("/hub:control on", sid, True)
+    assert enabled["enabled"] and enabled["web"] and enabled["device"]
+    assert not invoke("/hub:control status", str(uuid.uuid4()))["enabled"]
+    assert not invoke("/hub:control off", sid, True)["enabled"]
+    draft = invoke("/hub:agent 创建测试角色", sid, True, {"op": "create", **CARD})
     assert draft["local_preview"] and not user.get("agents").json()["agents"]
     assert "error" in invoke(draft["confirm"], str(uuid.uuid4()))
     created = invoke(draft["confirm"], sid, True)
     assert created["role"]["here"] and created["committed"] == "create"
     design = {"hair": "waves", "color": "violet", "glasses": "round", "item": "star"}
-    hd = invoke(
-        "/desk:avatar 紫发天文学家，戴圆眼镜", sid, True, {"op": "avatar", "design": design}
-    )
+    hd = invoke("/hub:avatar 紫发天文学家，戴圆眼镜", sid, True, {"op": "avatar", "design": design})
     assert hd["local_preview"] and hd["description"]["size"] == 64
     assert all(hd["description"]["design"][k] == v for k, v in design.items())
     assert user.get("me").json()["avatar"] == user.me["avatar"]
     assert invoke(hd["confirm"], sid, True)["committed"] == "avatar"
     assert user.get("me").json()["avatar"].startswith("look1-")
     pixels = robot_pixels
-    drawing = invoke("/desk:avatar 一个像素机器人", sid, True, {"op": "avatar", "pixels": pixels})
+    drawing = invoke("/hub:avatar 一个像素机器人", sid, True, {"op": "avatar", "pixels": pixels})
     assert drawing["local_preview"] and drawing["description"]["pixels"] == pixels
     assert user.get("me").json()["avatar"] != "".join(pixels)
     assert invoke(drawing["confirm"], sid, True)["committed"] == "avatar"
@@ -159,7 +178,7 @@ def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  
         question="private context",
     )
     for use_role in (False, True):
-        command = "/desk:delegate 问演示顾问，周四可以演示吗？"
+        command = "/hub:delegate 问演示顾问，周四可以演示吗？"
         if use_role:
             command += " 让我的订单小獭送信。"
             request.update(from_agent_id=courier["agent_id"], from_agent_version=courier["version"])
@@ -173,6 +192,6 @@ def test_marketplace_session(tmp_path, lab, people, fake_model, robot_pixels):  
         assert row["peer_avatar"] == (CARD["avatar"] if use_role else "".join(pixels))
         assert row.get("peer_agent") == (CARD["name"] if use_role else None)
         assert "private context" not in str(frame)
-    assert not invoke("/desk:agent", str(uuid.uuid4()))["roles"][0]["here"]
-    assert invoke("/desk:agent", sid, True)["roles"][0]["here"]
-    assert invoke("/desk:disconnect", sid, True)["revoked"]
+    assert not invoke("/hub:agent", str(uuid.uuid4()))["roles"][0]["here"]
+    assert invoke("/hub:agent", sid, True)["roles"][0]["here"]
+    assert invoke("/hub:disconnect", sid, True)["revoked"]
